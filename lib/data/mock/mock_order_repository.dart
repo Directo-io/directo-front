@@ -15,15 +15,21 @@ class MockOrderRepository extends OrderRepository {
   final _orders = <String, Order>{};
   final _controller = StreamController<List<Order>>.broadcast();
 
+  /// Emits the current orders, then every change (accept, reject, ready, new order).
   @override
-  Stream<List<Order>> watchOrders({String? brandId, String? channelId, OrderStatus? status}) {
-    final result = _orders.values.where((o) {
-      if (brandId != null && o.brandId != brandId) return false;
-      if (channelId != null && o.channelId != channelId) return false;
-      if (status != null && o.status != status) return false;
-      return true;
-    }).toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return Stream.value(result);
+  Stream<List<Order>> watchOrders({String? brandId, String? channelId, OrderStatus? status}) async* {
+    List<Order> filter(Iterable<Order> all) => all.where((o) {
+          if (brandId != null && o.brandId != brandId) return false;
+          if (channelId != null && o.channelId != channelId) return false;
+          if (status != null && o.status != status) return false;
+          return true;
+        }).toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    yield filter(_orders.values);
+    await for (final all in _controller.stream) {
+      yield filter(all);
+    }
   }
 
   @override
@@ -97,6 +103,36 @@ class MockOrderRepository extends OrderRepository {
     _orders[order.id] = order;
     _controller.add(_orders.values.toList());
   }
+
+  /// Dev-only: a fresh "nouvelle" order copied from one of the mock orders,
+  /// as if it had just arrived. Used to demo the new-order alert.
+  void simulateNewOrder() {
+    final template = MockData.mockOrders[_simulated % MockData.mockOrders.length];
+    _simulated++;
+    injectOrder(Order(
+      id: 'ord_${2000 + _simulated}',
+      restaurantId: template.restaurantId,
+      brandId: template.brandId,
+      brandName: template.brandName,
+      channelId: template.channelId,
+      channelName: template.channelName,
+      source: template.source,
+      status: OrderStatus.nouvelle,
+      type: template.type,
+      items: template.items,
+      total: template.total,
+      totalCents: template.totalCents,
+      customerName: template.customerName,
+      createdAt: DateTime.now(),
+      prepTimeMinutes: template.prepTimeMinutes,
+      notes: template.notes,
+      courier: template.courier,
+      address: template.address,
+      paid: template.paid,
+    ));
+  }
+
+  int _simulated = 0;
 
   Future<void> _latency() => Future.delayed(const Duration(milliseconds: 400));
 }

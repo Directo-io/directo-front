@@ -45,6 +45,17 @@ class AppStrings {
 
   // Order status
   String get statusNew => _t('Nouvelle', 'New');
+  String get statusActive => _t('En cours', 'Active');
+  String get comingSoon => _t('Bientôt disponible', 'Coming soon');
+  String get orderAccepted => _t('Commande acceptée', 'Order accepted');
+  String get orderRejected => _t('Commande refusée', 'Order rejected');
+  String get orderReady => _t('Commande prête', 'Order ready');
+  String get ticketPrinted => _t('Ticket envoyé à l\'imprimante', 'Ticket sent to printer');
+  String get noPrinter => _t('Aucune imprimante configurée', 'No printer configured');
+  String get actionFailed => _t('Action impossible, réessayez.', 'Action failed, try again.');
+  String get allBrandsPaused => _t('Toutes les marques sont en pause', 'All brands paused');
+  String get autoAcceptOn => _t('Acceptation auto activée', 'Auto-accept on');
+  String get autoAcceptOff => _t('Acceptation auto désactivée', 'Auto-accept off');
   String get statusPreparing => _t('En préparation', 'Preparing');
   String get statusReady => _t('Prête', 'Ready');
   String get statusDone => _t('Terminée', 'Completed');
@@ -57,7 +68,7 @@ class AppStrings {
   String get prepTimer => _t('Prépa', 'Prep');
   String get accept => _t('Accepter', 'Accept');
   String get reject => _t('Refuser', 'Reject');
-  String get markReady => _t('Prête', 'Ready');
+  String get markReady => _t('Marquer prête', 'Mark ready');
   String get reprint => _t('Réimprimer', 'Reprint');
   String get printTicket => _t('Imprimer ticket', 'Print ticket');
   String get customerNote => _t('Note client', 'Customer note');
@@ -127,6 +138,10 @@ class AppStrings {
   String get ruptures => _t('Ruptures', 'Out of stock');
   String get rupturesHint => _t('Activez les ruptures : articles et options indisponibles', 'Toggle out-of-stock items and options');
   String get itemUnavailable => _t('En rupture', 'Out of stock');
+  String get itemAvailable => _t('Disponible', 'Available');
+  String get menuItems => _t('Articles', 'Items');
+  String get allCategories => _t('Tout', 'All');
+  String lastUpdated(String time) => _t('Mis à jour à $time', 'Updated at $time');
   String get todayOnly => _t("Aujourd'hui seulement", 'Today only');
   String get untilTurnedOn => _t('Jusqu’à réactivation', 'Until I turn it back on');
   String get price => _t('Prix', 'Price');

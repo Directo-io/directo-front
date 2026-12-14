@@ -7,21 +7,26 @@ import 'package:directo/domain/repositories/auth_repository.dart';
 class MockAuthRepository extends AuthRepository {
   MockAuthRepository();
 
-  final _user = MockData.mockUser;
+  User? _current;
   final _controller = StreamController<User?>.broadcast();
 
   @override
-  bool get isAuthenticated => true;
+  bool get isAuthenticated => _current != null;
 
+  /// Emits the current user (null when signed out), then every sign-in/out.
   @override
-  Stream<User?> watchUser() => _controller.stream;
+  Stream<User?> watchUser() async* {
+    yield _current;
+    yield* _controller.stream;
+  }
 
   @override
   Future<User> login(String email, String password) async {
     await _latency();
     if (email == MockData.mockUser.email && password == MockData.mockPassword) {
-      _controller.add(_user);
-      return _user;
+      _current = MockData.mockUser;
+      _controller.add(_current);
+      return _current!;
     }
     throw AuthException('Identifiant ou mot de passe incorrect.');
   }
@@ -29,6 +34,7 @@ class MockAuthRepository extends AuthRepository {
   @override
   Future<void> logout() async {
     await _latency();
+    _current = null;
     _controller.add(null);
   }
 

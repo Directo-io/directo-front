@@ -18,7 +18,8 @@ class DirectoApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
       title: 'Directo',
-      routerConfig: AppRouter.router(authenticated: true),
+      // Created once; rebuilding it here used to reset navigation on every rebuild
+      routerConfig: ref.watch(routerProvider),
       theme: directoTheme(context),
       localizationsDelegates: const [
         AppStringsDelegate(),

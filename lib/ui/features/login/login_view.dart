@@ -1,6 +1,6 @@
 import 'package:directo/core/l10n/app_strings.dart';
 import 'package:directo/core/theme/app_theme.dart';
-import 'package:directo/data/mock/mock_auth_repository.dart';
+import 'package:directo/core/di/di_container.dart';
 import 'package:directo/data/mock/mock_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,10 +33,10 @@ class _LoginViewState extends ConsumerState<LoginView> {
       _error = null;
     });
     try {
-      await MockAuthRepository().login(_emailCtrl.text, _passwordCtrl.text);
+      // The router redirects to /orders as soon as the user is signed in
+      await ref.read(authRepositoryProvider).login(_emailCtrl.text.trim(), _passwordCtrl.text);
       if (!mounted) return;
       setState(() => _loading = false);
-      // Mock login always succeeds with the demo credentials.
     } catch (e) {
       if (!mounted) return;
       setState(() {
