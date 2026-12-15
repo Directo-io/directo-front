@@ -1,136 +1,214 @@
+import 'package:directo/core/di/app_providers.dart';
+import 'package:directo/core/di/di_container.dart';
 import 'package:directo/core/l10n/app_strings.dart';
 import 'package:directo/core/theme/app_theme.dart';
+// Locations have no repository yet; the list comes from the mock data
 import 'package:directo/data/mock/mock_data.dart';
 import 'package:directo/domain/models/brand.dart';
+import 'package:directo/ui/core/widgets/empty_state.dart';
+import 'package:directo/ui/core/widgets/order_status.dart';
+import 'package:directo/ui/core/widgets/status_pill.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class BrandsView extends StatefulWidget {
+class BrandsView extends ConsumerStatefulWidget {
   const BrandsView({super.key});
 
   @override
-  State<BrandsView> createState() => _BrandsViewState();
+  ConsumerState<BrandsView> createState() => _BrandsViewState();
 }
 
-class _BrandsViewState extends State<BrandsView> {
-  String? _restaurantId;
-  Duration _duration = const Duration(minutes: 30);
+class _BrandsViewState extends ConsumerState<BrandsView> {
+  /// Menu value for "every location" (a null value would read as "dismissed").
+  static const _allLocations = '';
+  String _locationId = _allLocations;
+
+  /// Asks how long to pause, then pauses the brand (or one of its channels).
+  Future<void> _pause(AppStrings s, Brand brand, {Channel? channel}) async {
+    final now = DateTime.now();
+    final options = <(String, Duration)>[
+      (s.pause15, const Duration(minutes: 15)),
+      (s.pause30, const Duration(minutes: 30)),
+      (s.pause60, const Duration(minutes: 60)),
+      (s.untilEndService, DateTime(now.year, now.month, now.day, 23, 59).difference(now)),
+    ];
+    final picked = await showDialog<(String, Duration)>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(channel == null ? '${s.pause} · ${brand.name}' : '${s.pause} · ${brand.name} · ${channel.name}'),
+        children: [
+          for (final o in options)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, o),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              child: Text(o.$1, style: const TextStyle(fontSize: AppTokens.textBody)),
+            ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    try {
+      await ref.read(brandRepositoryProvider).setPause(brand.id, channel?.id, picked.$2, picked.$1);
+      if (mounted) showMessage(context, '${brand.name} · ${s.paused}');
+    } catch (_) {
+      if (mounted) showMessage(context, s.actionFailed, error: true);
+    }
+  }
+
+  Future<void> _setPrepOffset(AppStrings s, Brand brand, int minutes) async {
+    try {
+      await ref.read(brandRepositoryProvider).setPrepTime(brand.id, null, minutes);
+    } catch (_) {
+      if (mounted) showMessage(context, s.actionFailed, error: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    final brands = MockData.brands.where((b) => _restaurantId == null || b.locationId == _restaurantId).toList();
+    final all = ref.watch(brandsProvider).value;
+    if (all == null) return const LoadingState();
+    final brands = all.where((b) => _locationId == _allLocations || b.locationId == _locationId).toList();
 
     return Column(
       children: [
         Container(
+          width: double.infinity,
           color: AppTokens.surfaceDark,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Text(s.navBrands, style: const TextStyle(fontSize: AppTokens.textH1, fontWeight: FontWeight.w800, color: AppTokens.onSurface)),
-                  const Spacer(),
-                  DropdownButton<String>(
-                    value: _restaurantId,
-                    items: MockData.locations.map((l) => DropdownMenuItem(value: l.id, child: Text(l.name))).toList()
-                      ..insert(0, const DropdownMenuItem<String>(value: null, child: Text('Tous les établissements'))),
-                    onChanged: (v) => setState(() => _restaurantId = v),
-                  ),
+              Text(s.navBrands, style: const TextStyle(fontSize: AppTokens.textH1, fontWeight: FontWeight.w800, color: AppTokens.onSurface)),
+              const SizedBox(height: 8),
+              DropdownButton<String>(
+                value: _locationId,
+                isExpanded: true,
+                underline: const SizedBox.shrink(),
+                style: const TextStyle(fontSize: AppTokens.textBody, fontWeight: FontWeight.w700, color: AppTokens.onSurface),
+                items: [
+                  const DropdownMenuItem(value: _allLocations, child: Text('Tous les établissements')),
+                  for (final l in MockData.locations) DropdownMenuItem(value: l.id, child: Text(l.name, overflow: TextOverflow.ellipsis)),
                 ],
+                onChanged: (v) => setState(() => _locationId = v ?? _allLocations),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Mettez en pause une marque, un canal, ou le restaurant entier. La reprise est automatique.\nDurées : 15 / 30 / 60 min, fin de service, ou jusqu’à reprise manuelle.',
+              const Text(
+                'Touchez un canal pour le mettre en pause. La reprise est automatique à la fin de la durée choisie.',
                 style: TextStyle(color: AppTokens.onSurfaceMid, fontSize: AppTokens.textCaption),
               ),
             ],
           ),
         ),
         Expanded(
-          child: ListView.builder(
+          child: ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: brands.length,
-            itemBuilder: (context, i) => BrandCard(brand: brands[i], s: s),
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (context, i) => _BrandCard(
+              brand: brands[i],
+              onPause: () => _pause(s, brands[i]),
+              onPauseChannel: (c) => _pause(s, brands[i], channel: c),
+              onPrepOffset: (m) => _setPrepOffset(s, brands[i], m),
+            ),
           ),
         ),
-        _buildPauseControls(s),
       ],
     );
   }
+}
 
-  Widget _buildPauseControls(AppStrings s) {
+class _BrandCard extends StatelessWidget {
+  const _BrandCard({required this.brand, required this.onPause, required this.onPauseChannel, required this.onPrepOffset});
+  final Brand brand;
+  final VoidCallback onPause;
+  final ValueChanged<Channel> onPauseChannel;
+  final ValueChanged<int> onPrepOffset;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final paused = brand.isPaused;
+    final statusColor = paused ? AppTokens.statusPaused : AppTokens.statusOpen;
+
     return Container(
-      color: AppTokens.surfaceDark,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTokens.surfaceElevated,
+        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
+        border: Border.all(color: paused ? AppTokens.statusPaused : AppTokens.onSurfaceDisabled, width: paused ? 2 : 1),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(s.pauseDuration, style: TextStyle(color: AppTokens.onSurfaceMid, fontSize: AppTokens.textCaption, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        _durationChip(s.pause15, const Duration(minutes: 15)),
-                        const SizedBox(width: 8),
-                        _durationChip(s.pause30, const Duration(minutes: 30)),
-                        const SizedBox(width: 8),
-                        _durationChip(s.pause60, const Duration(minutes: 60)),
-                      ],
-                    ),
-                  ],
-                ),
+                child: Text(brand.name, style: const TextStyle(fontSize: AppTokens.textH2, fontWeight: FontWeight.w800, color: AppTokens.onSurface)),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(s.busyMode, style: TextStyle(color: AppTokens.onSurfaceMid, fontSize: AppTokens.textCaption, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      _prepChip(s.prepAdd10, 10),
-                      const SizedBox(width: 8),
-                      _prepChip(s.prepAdd20, 20),
-                    ],
-                  ),
-                ],
+              StatusPill(
+                label: paused ? s.paused : s.open,
+                color: statusColor,
+                icon: paused ? Icons.pause_circle : Icons.check_circle,
+                dense: true,
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          if (brand.prepTimeOffsetMinutes > 0) ...[
+            const SizedBox(height: 4),
+            Text('${s.busyMode} · +${brand.prepTimeOffsetMinutes} ${s.min}',
+                style: const TextStyle(color: AppTokens.statusPreparing, fontSize: AppTokens.textCaption, fontWeight: FontWeight.w700)),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final c in brand.channels)
+                ActionChip(
+                  avatar: Dot(color: c.isPaused ? AppTokens.statusPaused : AppTokens.statusOpen, size: 8),
+                  label: Text(c.name),
+                  labelStyle: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: c.isPaused ? AppTokens.statusPaused : AppTokens.onSurfaceHigh,
+                  ),
+                  backgroundColor: c.isPaused ? AppTokens.statusPaused.withValues(alpha: 0.12) : AppTokens.surfaceBright,
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                  onPressed: c.isPaused ? null : () => onPauseChannel(c),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(backgroundColor: AppTokens.statusPaused),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.pause_circle, size: 20),
-                      const SizedBox(width: 8),
-                      Text(s.pause),
-                    ],
-                  ),
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.pause_circle_outline),
+                  label: Text(paused ? s.paused : s.pause),
+                  onPressed: paused ? null : onPause,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () {},
-                  style: ElevatedButton.styleFrom(backgroundColor: AppTokens.statusReady),
+              const SizedBox(width: 8),
+              PopupMenuButton<int>(
+                tooltip: s.busyMode,
+                onSelected: onPrepOffset,
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 0, child: Text(s.prepNormal)),
+                  PopupMenuItem(value: 10, child: Text(s.prepAdd10)),
+                  PopupMenuItem(value: 20, child: Text(s.prepAdd20)),
+                ],
+                child: Container(
+                  height: AppTokens.touchMin,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppTokens.radiusMd),
+                    border: Border.all(color: AppTokens.onSurfaceDisabled, width: 1.5),
+                  ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.play_circle, size: 20),
-                      const SizedBox(width: 8),
-                      Text(s.resume),
+                      const Icon(Icons.local_fire_department_outlined, color: AppTokens.onSurfaceHigh),
+                      const SizedBox(width: 6),
+                      Text(s.busyMode, style: const TextStyle(fontWeight: FontWeight.w700, color: AppTokens.onSurfaceHigh)),
                     ],
                   ),
                 ),
@@ -139,190 +217,6 @@ class _BrandsViewState extends State<BrandsView> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _durationChip(String label, Duration d) {
-    final selected = _duration == d;
-    return ChoiceChip(
-      selected: selected,
-      label: Text(label, style: TextStyle(fontWeight: FontWeight.w700, fontSize: AppTokens.textBodySmall, color: selected ? AppTokens.onSurface : AppTokens.onSurfaceMid)),
-      onSelected: (v) => setState(() => _duration = d),
-      backgroundColor: AppTokens.surfaceBright,
-      selectedColor: AppTokens.statusPaused,
-      shape: const StadiumBorder(side: BorderSide(color: AppTokens.onSurfaceDisabled, width: 1)),
-      showCheckmark: false,
-    );
-  }
-
-  Widget _prepChip(String label, int minutes) {
-    final selected = _prepMinutes == minutes;
-    return ChoiceChip(
-      selected: selected,
-      label: Text(label, style: TextStyle(fontWeight: FontWeight.w700, fontSize: AppTokens.textBodySmall, color: selected ? AppTokens.onSurface : AppTokens.onSurfaceMid)),
-      onSelected: (v) => setState(() => _prepMinutes = minutes),
-      backgroundColor: AppTokens.surfaceBright,
-      selectedColor: AppTokens.statusPreparing,
-      shape: const StadiumBorder(side: BorderSide(color: AppTokens.onSurfaceDisabled, width: 1)),
-      showCheckmark: false,
-    );
-  }
-
-  int _prepMinutes = 0;
-}
-
-class BrandCard extends StatelessWidget {
-  const BrandCard({super.key, required this.brand, required this.s});
-  final Brand brand;
-  final AppStrings s;
-
-  @override
-  Widget build(BuildContext context) {
-    final paused = brand.isPaused;
-    final pausedChannels = brand.channels.where((c) => c.isPaused).toList();
-    final allPaused = paused || pausedChannels.length == brand.channels.length;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      decoration: BoxDecoration(
-        color: AppTokens.surfaceElevated,
-        borderRadius: BorderRadius.circular(AppTokens.radiusLg),
-        border: Border.all(
-          color: paused ? AppTokens.statusPaused.withValues(alpha: 0.6) : AppTokens.onSurfaceDisabled,
-          width: paused ? 2 : 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: paused ? AppTokens.statusPaused : AppTokens.statusOpen,
-                              borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-                            ),
-                            child: Icon(
-                              paused ? Icons.pause_circle : Icons.check_circle,
-                              size: 18,
-                              color: AppTokens.inkDark,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            brand.name,
-                            style: TextStyle(
-                              fontSize: AppTokens.textH2,
-                              fontWeight: FontWeight.w800,
-                              color: paused ? AppTokens.statusPaused : AppTokens.onSurface,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Dot(color: paused ? AppTokens.statusPaused : AppTokens.statusOpen, size: 10),
-                          const SizedBox(width: 6),
-                          Text(
-                            paused ? s.paused : s.open,
-                            style: TextStyle(
-                              color: paused ? AppTokens.statusPaused : AppTokens.statusOpen,
-                              fontSize: AppTokens.textCaption,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            '${brand.channels.length} canaux',
-                            style: TextStyle(color: AppTokens.onSurfaceLow, fontSize: AppTokens.textCaptionSmall),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (paused || allPaused)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(color: AppTokens.statusPaused.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),
-                    child: Text(s.paused, style: const TextStyle(color: AppTokens.statusPaused, fontWeight: FontWeight.w800, fontSize: AppTokens.textCaption)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: brand.channels.map((c) => ChannelChip(channel: c, brandId: brand.id)).toList(),
-              ),
-            ),
-            if (pausedChannels.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                '${pausedChannels.map((c) => c.name).join(', ')} en pause',
-                style: const TextStyle(color: AppTokens.statusPaused, fontSize: AppTokens.textCaptionSmall, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class ChannelChip extends StatelessWidget {
-  const ChannelChip({super.key, required this.channel, required this.brandId});
-  final Channel channel;
-  final String brandId;
-
-  @override
-  Widget build(BuildContext context) {
-    final paused = channel.isPaused;
-    return Padding(
-      padding: const EdgeInsets.only(right: 10),
-      child: ChoiceChip(
-        selected: paused,
-        label: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(channel.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: AppTokens.textCaption, color: paused ? AppTokens.statusPaused : AppTokens.onSurface)),
-            const SizedBox(width: 6),
-            Dot(color: paused ? AppTokens.statusPaused : AppTokens.statusOpen, size: 8),
-          ],
-        ),
-        onSelected: (_) {},
-        backgroundColor: AppTokens.surfaceBright,
-        selectedColor: AppTokens.statusPaused.withValues(alpha: 0.15),
-        shape: const StadiumBorder(side: BorderSide(color: AppTokens.onSurfaceDisabled, width: 1)),
-        showCheckmark: false,
-      ),
-    );
-  }
-}
-
-class Dot extends StatelessWidget {
-  const Dot({super.key, required this.color, this.size = 10});
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: color.withValues(alpha: 0.3), width: 2)),
     );
   }
 }

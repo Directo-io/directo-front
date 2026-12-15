@@ -1,15 +1,18 @@
 import 'package:directo/core/l10n/app_strings.dart';
 import 'package:directo/core/theme/app_theme.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:directo/core/di/di_container.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class SettingsView extends StatefulWidget {
+class SettingsView extends ConsumerStatefulWidget {
   const SettingsView({super.key});
 
   @override
-  State<SettingsView> createState() => _SettingsViewState();
+  ConsumerState<SettingsView> createState() => _SettingsViewState();
 }
 
-class _SettingsViewState extends State<SettingsView> {
+class _SettingsViewState extends ConsumerState<SettingsView> {
   String _lang = 'fr';
   bool _sound = true;
   double _volume = 0.7;
@@ -65,7 +68,7 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                   const SizedBox(width: 12),
                   OutlinedButton.icon(
-                    onPressed: () {},
+                    onPressed: _playTestSound,
                     icon: const Icon(Icons.music_note),
                     label: Text(s.playSound),
                   ),
@@ -118,6 +121,24 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  final _player = AudioPlayer();
+
+  /// Plays the same alert staff hear when a new order arrives, at the chosen volume.
+  Future<void> _playTestSound() async {
+    try {
+      await _player.setVolume(_volume);
+      await _player.play(AssetSource('sounds/alert.wav'));
+    } catch (_) {
+      // Browsers may block audio until the page has been interacted with
+    }
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
   Widget _logoutRow(AppStrings s) {
     return Container(
       width: double.infinity,
@@ -125,7 +146,8 @@ class _SettingsViewState extends State<SettingsView> {
       child: SizedBox(
         width: double.infinity,
         child: OutlinedButton.icon(
-          onPressed: () {},
+          // The router sends the user back to /login once signed out
+          onPressed: () => ref.read(authRepositoryProvider).logout(),
           icon: const Icon(Icons.logout),
           label: Text(s.logout),
           style: OutlinedButton.styleFrom(foregroundColor: AppTokens.brandRed, side: const BorderSide(color: AppTokens.brandRed, width: 1.5)),

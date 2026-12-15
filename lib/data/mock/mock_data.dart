@@ -15,6 +15,10 @@ class Location {
 /// All mock data for Directo. One physical restaurant "Panuozzo Group" with 4 brands
 /// and 3 channels each. Prices in EUR.
 class MockData {
+  /// Order timestamps are relative to app start so "age" timers look realistic.
+  static final DateTime _startedAt = DateTime.now();
+  static DateTime _minutesAgo(int minutes) => _startedAt.subtract(Duration(minutes: minutes));
+
   static const locationPanuozzo = Location(id: 'loc_1', name: 'Panuozzo Group – Saint-Germain', isOpen: true);
   static const locationOberkampf = Location(id: 'loc_2', name: 'Panuozzo Group – Oberkampf', isOpen: true);
 
@@ -126,7 +130,7 @@ class MockData {
       total: 27.50,
       totalCents: 2750,
       customerName: 'Thomas L.',
-      createdAt: DateTime(2026, 12, 9, 12, 04),
+      createdAt: _minutesAgo(4),
       prepTimeMinutes: 20,
       courier: CourierInfo(name: 'Uber coursier', phone: '+33 6 00 00 00 01', etaMinutes: 12),
       late: false,
@@ -149,7 +153,7 @@ class MockData {
       total: 21.50,
       totalCents: 2150,
       customerName: 'Sophie R.',
-      createdAt: DateTime(2026, 12, 9, 12, 15),
+      createdAt: _minutesAgo(9),
       prepTimeMinutes: 25,
       notes: 'Sans oignon, s’il vous plaît.',
       late: true,
@@ -172,7 +176,7 @@ class MockData {
       total: 31.00,
       totalCents: 3100,
       customerName: 'Mei L.',
-      createdAt: DateTime(2026, 12, 9, 12, 22),
+      createdAt: _minutesAgo(14),
       prepTimeMinutes: 18,
       late: false,
       printed: false,
@@ -194,7 +198,7 @@ class MockData {
       total: 17.50,
       totalCents: 1750,
       customerName: 'Lucas D.',
-      createdAt: DateTime(2026, 12, 9, 12, 30),
+      createdAt: _minutesAgo(2),
       prepTimeMinutes: 15,
       late: true,
       printed: true,
@@ -215,7 +219,7 @@ class MockData {
       total: 13.50,
       totalCents: 1350,
       customerName: 'Julien P.',
-      createdAt: DateTime(2026, 12, 9, 11, 40),
+      createdAt: _minutesAgo(52),
       prepTimeMinutes: 22,
       late: false,
       printed: true,
@@ -236,7 +240,7 @@ class MockData {
       total: 13.00,
       totalCents: 1300,
       customerName: 'Claire M.',
-      createdAt: DateTime(2026, 12, 9, 11, 50),
+      createdAt: _minutesAgo(38),
       rejectedReason: 'Rupture de stock',
       late: false,
       printed: false,

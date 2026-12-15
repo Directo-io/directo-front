@@ -10,8 +10,14 @@ class MockMenuRepository extends MenuRepository {
   final _menus = <String, Menu>{};
   final _controller = StreamController<Menu?>.broadcast();
 
+  /// Emits the brand's current menu (including in-app edits), then every change.
   @override
-  Stream<Menu?> watchMenu(String brandId) => Stream.value(MockData.menuForBrand(brandId));
+  Stream<Menu?> watchMenu(String brandId) async* {
+    yield _menus[brandId] ??= MockData.menuForBrand(brandId);
+    await for (final menu in _controller.stream) {
+      if (menu?.brandId == brandId) yield menu;
+    }
+  }
 
   @override
   Future<Menu> getMenu(String brandId) async {

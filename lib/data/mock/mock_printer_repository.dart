@@ -10,9 +10,14 @@ class MockPrinterRepository extends PrinterRepository {
 
   final _printers = {for (final p in MockData.printers) p.id: p};
   final _statusControllers = <String, StreamController<PrinterStatus>>{};
+  final _listController = StreamController<List<Printer>>.broadcast();
 
+  /// Emits the current printers, then every assignment or status change.
   @override
-  Stream<List<Printer>> watchPrinters() => Stream.value(_printers.values.toList());
+  Stream<List<Printer>> watchPrinters() async* {
+    yield _printers.values.toList();
+    yield* _listController.stream;
+  }
 
   @override
   Future<Printer> getPrinter(String printerId) async {
@@ -31,6 +36,7 @@ class MockPrinterRepository extends PrinterRepository {
       assignedBrandId: brandId,
       assignedStation: station == 'kitchen' ? PrinterStation.kitchen : PrinterStation.receipt,
     );
+    _listController.add(_printers.values.toList());
   }
 
   @override
@@ -63,6 +69,7 @@ class MockPrinterRepository extends PrinterRepository {
     final p = _printers[printerId];
     if (p == null) return;
     _printers[printerId] = p.copyWith(status: status);
+    _listController.add(_printers.values.toList());
     _statusControllers[printerId]?.add(status);
   }
 

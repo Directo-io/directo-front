@@ -18,6 +18,17 @@ Providers (all mock implementations, marked `// INTEGRATION POINT`):
 
 Each mock simulates 200–600ms latency via `Future.delayed` before returning data.
 
+### 1.1 How screens read data
+
+Screens never import `lib/data/mock/`. They watch the providers in `lib/core/di/app_providers.dart` (`currentUserProvider`, `ordersProvider`, `brandsProvider`, `printersProvider`, `menuProvider(brandId)`, `historyProvider`), which only call the repository interfaces. Actions (accept, reject, mark ready, pause, auto-accept, availability, print, login/logout) go through `ref.read(xRepositoryProvider)`.
+
+So the real backend plugs in by replacing the `Mock…Repository` classes in `di_container.dart`. Two things the real implementations must do for the UI to stay live:
+
+- `watchOrders`, `watchBrands`, `watchMenu`, `watchPrinters` and `watchUser` must **emit the current value first, then every change** (the mocks show the pattern).
+- `AuthRepository.isAuthenticated` must reflect the signed-in state: the router redirects on every `watchUser()` event.
+
+Remaining exceptions: the login screen pre-fills the demo credentials, and the location list on the brands screen comes from `MockData.locations` (there is no location repository yet). The method lists in section 2 predate the current interfaces; `lib/domain/repositories/` is the source of truth.
+
 ## 2. Repository Interfaces
 
 ### 2.1 AuthRepository

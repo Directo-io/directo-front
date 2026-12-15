@@ -51,15 +51,15 @@ class _NewOrderAlertState extends State<NewOrderAlert> with SingleTickerProvider
         ),
         child: Row(
           children: [
-            const Icon(Icons.notifications_active, color: AppTokens.inkDark, size: 32),
+            const Icon(Icons.notifications_active, color: Colors.white, size: 32),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(s.newOrderAlert, style: const TextStyle(fontSize: AppTokens.textH2, fontWeight: FontWeight.w800, color: AppTokens.inkDark)),
+                  Text(s.newOrderAlert, style: const TextStyle(fontSize: AppTokens.textH2, fontWeight: FontWeight.w800, color: Colors.white)),
                   const SizedBox(height: 4),
-                  Text(s.newOrderDetail, style: TextStyle(color: AppTokens.inkDark.withValues(alpha: 0.85), fontSize: AppTokens.textBodySmall)),
+                  Text(s.newOrderDetail, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: AppTokens.textBodySmall)),
                 ],
               ),
             ),
@@ -68,8 +68,8 @@ class _NewOrderAlertState extends State<NewOrderAlert> with SingleTickerProvider
                 _audio.stop();
                 widget.onHandled();
               },
-              style: ElevatedButton.styleFrom(backgroundColor: AppTokens.inkDark),
-              child: const Text('TRAITÉE', style: TextStyle(color: AppTokens.onSurface, fontWeight: FontWeight.w800)),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppTokens.brandRed),
+              child: const Text('VOIR', style: TextStyle(fontWeight: FontWeight.w800)),
             ),
           ],
         ),

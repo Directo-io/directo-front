@@ -15,12 +15,16 @@ class MockBrandRepository extends BrandRepository {
   final _brands = <String, Brand>{};
   final _controller = StreamController<List<Brand>>.broadcast();
 
+  /// Emits the current brands, then every change (pause, auto-accept, prep time).
   @override
-  Stream<List<Brand>> watchBrands({String? locationId}) {
-    final result = locationId == null
-        ? MockData.brands
-        : MockData.brands.where((b) => b.locationId == locationId).toList();
-    return Stream.value(result);
+  Stream<List<Brand>> watchBrands({String? locationId}) async* {
+    List<Brand> filter(Iterable<Brand> all) =>
+        locationId == null ? all.toList() : all.where((b) => b.locationId == locationId).toList();
+
+    yield filter(_brands.values);
+    await for (final all in _controller.stream) {
+      yield filter(all);
+    }
   }
 
   @override
