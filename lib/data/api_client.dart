@@ -75,7 +75,8 @@ class DirectoApiClient {
     } else if (decoded is Map && decoded['orders'] is List) {
       rawList = decoded['orders'] as List<dynamic>;
     } else {
-      throw const ApiException('Réponse serveur inattendue (liste des commandes)');
+      throw const ApiException(
+          'Réponse serveur inattendue (liste des commandes)');
     }
     return rawList
         .whereType<Map<dynamic, dynamic>>()
@@ -193,8 +194,7 @@ class DirectoApiClient {
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
-        _errorMessage(decoded) ??
-            'Erreur serveur (${response.statusCode})',
+        _errorMessage(decoded) ?? 'Erreur serveur (${response.statusCode})',
         statusCode: response.statusCode,
       );
     }
@@ -234,11 +234,10 @@ class DirectoApiClient {
         _string(json['provider'] ?? json['source'] ?? json['channel']) ?? '',
       ),
       status: orderStatusFromApi(_string(json['status']) ?? ''),
-      customerName: _personName(json['customerName'], json['customer']) ??
-          'Client',
+      customerName:
+          _personName(json['customerName'], json['customer']) ?? 'Client',
       courierName: _personName(json['courierName'], json['courier']),
-      courierEtaMinutes:
-          _int(json['courierEtaMinutes'] ?? json['etaMinutes']),
+      courierEtaMinutes: _int(json['courierEtaMinutes'] ?? json['etaMinutes']),
       items: items,
       totalCents: totalCents,
       currency: _string(json['currency']) ?? 'EUR',
@@ -250,6 +249,19 @@ class DirectoApiClient {
       note: _string(
         json['note'] ?? json['notes'] ?? json['specialInstructions'],
       ),
+      customerPhone: _string(
+        json['customerPhone'] ?? json['phone'] ?? json['customer_phone'],
+      ),
+      deliveryPin: _string(
+        json['deliveryPin'] ?? json['pin'] ?? json['handoverPin'],
+      ),
+      customerOrderCount: _int(
+        json['customerOrderCount'] ?? json['customerOrders'],
+      ),
+      brandName: _string(
+            json['brandName'] ?? json['brand'] ?? json['restaurantName'],
+          ) ??
+          '',
     );
   }
 
@@ -348,7 +360,8 @@ class DirectoApiClient {
     if (value is String) return DateTime.tryParse(value)?.toLocal();
     if (value is num) {
       // Epoch seconds or milliseconds.
-      final millis = value > 100000000000 ? value.toInt() : (value * 1000).toInt();
+      final millis =
+          value > 100000000000 ? value.toInt() : (value * 1000).toInt();
       return DateTime.fromMillisecondsSinceEpoch(millis);
     }
     return null;

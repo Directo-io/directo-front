@@ -5,7 +5,7 @@ import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../../domain/order.dart';
 import '../format.dart';
-import 'order_row.dart';
+import '../print_flow.dart';
 import 'provider_badge.dart';
 
 const List<int> _prepChoices = <int>[10, 15, 20, 30];
@@ -16,192 +16,312 @@ const List<String> _rejectReasons = <String>[
   'Autre raison',
 ];
 
-/// Detail panel. Give it a ValueKey(order.id) from the parent so the
-/// local prep selection resets when the selected order changes.
-class OrderDetail extends ConsumerStatefulWidget {
-  const OrderDetail({super.key, required this.order});
-
-  final KitchenOrder? order;
-
-  @override
-  ConsumerState<OrderDetail> createState() => _OrderDetailState();
+/// Open the order detail as a right-side drawer (~58% width, list
+/// stays visible on the left, dimmed) — RusHour pattern.
+Future<void> showOrderDrawer(BuildContext context, String orderId) {
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Fermer le détail',
+    barrierColor: const Color(0x66000000),
+    transitionDuration: const Duration(milliseconds: 240),
+    pageBuilder: (context, animation, secondaryAnimation) {
+      final screenWidth = MediaQuery.sizeOf(context).width;
+      final width = screenWidth < 760
+          ? screenWidth * 0.92
+          : (screenWidth * 0.58).clamp(460.0, 780.0);
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Material(
+          color: Colors.white,
+          elevation: 24,
+          child: SizedBox(
+            width: width,
+            height: double.infinity,
+            child: OrderDrawer(orderId: orderId),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final offset = Tween<Offset>(
+        begin: const Offset(1, 0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOut));
+      return SlideTransition(position: offset, child: child);
+    },
+  );
 }
 
-class _OrderDetailState extends ConsumerState<OrderDetail> {
-  late int _selectedPrep;
+/// Drawer content. Watches the orders provider so status changes
+/// (accept → préparation → prête) update in place.
+class OrderDrawer extends ConsumerStatefulWidget {
+  const OrderDrawer({super.key, required this.orderId});
+
+  final String orderId;
+
+  @override
+  ConsumerState<OrderDrawer> createState() => _OrderDrawerState();
+}
+
+class _OrderDrawerState extends ConsumerState<OrderDrawer> {
+  int? _selectedPrep;
   bool _showRejectReasons = false;
 
   @override
-  void initState() {
-    super.initState();
-    _selectedPrep = widget.order?.prepMinutes ??
-        ref.read(settingsProvider).prepMinutes;
-  }
-
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final order = widget.order;
-    return Container(
-      decoration: BoxDecoration(
-        color: DirectoColors.card,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: DirectoColors.shadow,
-            blurRadius: 24,
-            offset: Offset(0, 4),
+    final orders = ref.watch(ordersProvider).orders;
+    KitchenOrder? order;
+    for (final candidate in orders) {
+      if (candidate.id == widget.orderId) {
+        order = candidate;
+        break;
+      }
+    }
+    if (order == null) {
+      return Column(
+        children: <Widget>[
+          _topRow(null),
+          const Expanded(
+            child: Center(
+              child: Text(
+                'Cette commande n\'est plus dans la liste.',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: DirectoColors.secondary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    _selectedPrep ??= order.prepMinutes;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _topRow(order),
+        Expanded(child: _scrollContent(order)),
+        _actions(order),
+      ],
+    );
+  }
+
+  /// Courier + ETA left; print / phone / close right.
+  Widget _topRow(KitchenOrder? order) {
+    final courier = order?.courierName;
+    final eta = order?.courierEtaMinutes;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 18, 16, 0),
+      child: Row(
+        children: <Widget>[
+          const Icon(
+            Icons.delivery_dining,
+            size: 26,
+            color: DirectoColors.secondary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              courier == null
+                  ? 'Livreur en attente d\'attribution'
+                  : eta == null
+                      ? courier
+                      : '$courier · arrivée ~$eta min',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: DirectoColors.ink,
+              ),
+            ),
+          ),
+          if (order != null) ...<Widget>[
+            IconButton(
+              tooltip: 'Imprimer le ticket',
+              onPressed: () => printOrderFlow(context, ref, order),
+              icon: const Icon(Icons.print_outlined,
+                  color: DirectoColors.secondary),
+            ),
+            IconButton(
+              tooltip: 'Téléphone du client',
+              onPressed: () => _showPhone(order),
+              icon: const Icon(Icons.phone_outlined,
+                  color: DirectoColors.secondary),
+            ),
+          ],
+          IconButton(
+            tooltip: 'Fermer',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close, color: DirectoColors.secondary),
           ),
         ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: order == null
-          ? const _EmptyDetail()
-          : Column(
-              children: <Widget>[
-                Expanded(child: _scrollContent(order)),
-                _actions(order),
-              ],
-            ),
+    );
+  }
+
+  void _showPhone(KitchenOrder order) {
+    final phone = order.customerPhone?.trim();
+    if (phone == null || phone.isEmpty) {
+      showSnack(
+        context,
+        'Numéro du client non fourni par ${order.provider.label}.',
+      );
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(order.customerName),
+        content: Text(
+          phone,
+          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+        ),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Fermer'),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _scrollContent(KitchenOrder order) {
-    final note = order.note;
-    final tvaCents =
-        order.totalCents - (order.totalCents / 1.1).round();
+    final note = order.note?.trim();
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(30, 26, 30, 18),
+      padding: const EdgeInsets.fromLTRB(28, 14, 28, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Text(
+            order.customerName,
+            style: const TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+              color: DirectoColors.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Flexible(
-                          child: Text(
-                            'Commande ${order.displayNumber}',
-                            style: const TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.6,
-                              height: 1,
-                              color: DirectoColors.ink,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        ProviderBadge(provider: order.provider),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      children: <Widget>[
-                        Text(
-                          'Reçue à ${formatTime(order.receivedAt)} · '
-                          '${order.itemCount} '
-                          'article${order.itemCount > 1 ? 's' : ''}',
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: DirectoColors.secondary,
-                          ),
-                        ),
-                        EtaTag(order: order),
-                      ],
-                    ),
-                  ],
+              ProviderBadge(provider: order.provider),
+              Text(
+                order.displayNumber,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: DirectoColors.ink,
                 ),
               ),
-              const SizedBox(width: 16),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: <Widget>[
-                  Text(
-                    formatCents(order.totalCents),
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      color: DirectoColors.ink,
-                    ),
+              StatusPill(status: order.status),
+              Text(
+                'Reçue à ${formatTime(order.receivedAt)}',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: DirectoColors.secondary,
+                ),
+              ),
+            ],
+          ),
+          if ((order.customerPhone?.trim().isNotEmpty ?? false) ||
+              (order.deliveryPin?.trim().isNotEmpty ?? false)) ...<Widget>[
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 28,
+              runSpacing: 10,
+              children: <Widget>[
+                if (order.customerPhone?.trim().isNotEmpty ?? false)
+                  _DetailField(
+                    label: 'TÉLÉPHONE',
+                    value: order.customerPhone!.trim(),
                   ),
-                  const Text(
-                    'Total client',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: DirectoColors.secondary,
+                if (order.deliveryPin?.trim().isNotEmpty ?? false)
+                  _DetailField(
+                    label: 'CODE DE REMISE',
+                    value: order.deliveryPin!.trim(),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              _Chip(formatCents(order.totalCents)),
+              _Chip(
+                '${order.itemCount} article${order.itemCount > 1 ? 's' : ''}',
+              ),
+              if (order.customerOrderCount != null)
+                _Chip(
+                  order.customerOrderCount == 0
+                      ? 'Premier client'
+                      : '${order.customerOrderCount} commande'
+                          '${order.customerOrderCount! > 1 ? 's' : ''} avant',
+                ),
+              const _Chip('Payée en ligne'),
+            ],
+          ),
+          if (order.courierLate) ...<Widget>[
+            const SizedBox(height: 18),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              decoration: BoxDecoration(
+                color: DirectoColors.etaRedBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: DirectoColors.red, width: 1.5),
+              ),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.delivery_dining,
+                      color: DirectoColors.red, size: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Livreur en retard — commande prête depuis '
+                      '${order.readyWaitMinutes} min, toujours pas récupérée.',
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: DirectoColors.red,
+                      ),
                     ),
                   ),
                 ],
               ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _PersonCard(
-                  label: 'Client',
-                  name: order.customerName,
-                  meta: 'Commande déjà payée en ligne',
-                  avatarColor: DirectoColors.terracotta,
-                  initials: initialsOf(order.customerName),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _PersonCard(
-                  label: 'Livreur',
-                  name: order.courierName ?? "En attente d'attribution",
-                  meta: order.courierName == null
-                      ? 'Un livreur sera assigné par la plateforme'
-                      : order.courierEtaMinutes == null
-                          ? 'En route vers le restaurant'
-                          : 'Arrivée estimée dans '
-                              '~${order.courierEtaMinutes} min',
-                  avatarColor: DirectoColors.green,
-                  initials: initialsOf(order.courierName),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
           if (order.hasWarnings) ...<Widget>[
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
               decoration: BoxDecoration(
                 color: DirectoColors.warnBg,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: DirectoColors.warnBorder, width: 1.5),
               ),
               child: const Row(
                 children: <Widget>[
-                  Icon(
-                    Icons.warning_amber,
-                    color: DirectoColors.warnText,
-                    size: 24,
-                  ),
+                  Icon(Icons.warning_amber,
+                      color: DirectoColors.warnText, size: 23),
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Attention — allergie signalée — vérifiez la '
-                      'préparation avant de fermer le sac.',
+                      'Allergie signalée — vérifiez la préparation '
+                      'avant de fermer le sac.',
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w800,
                         color: DirectoColors.warnText,
                       ),
@@ -211,133 +331,97 @@ class _OrderDetailState extends ConsumerState<OrderDetail> {
               ),
             ),
           ],
-          if (note != null && note.trim().isNotEmpty) ...<Widget>[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              decoration: BoxDecoration(
-                color: DirectoColors.panel,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: DirectoColors.border),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Icon(
-                    Icons.sticky_note_2_outlined,
-                    color: DirectoColors.secondary,
-                    size: 22,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      note,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: DirectoColors.ink,
-                      ),
-                    ),
-                  ),
-                ],
+          if (note != null && note.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 16),
+            Text(
+              'NOTE DU CLIENT',
+              style: _labelStyle,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              note,
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+                color: DirectoColors.ink,
               ),
             ),
           ],
-          const SizedBox(height: 24),
-          const Text(
-            'ARTICLES À PRÉPARER',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.9,
-              color: DirectoColors.faint,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (var i = 0; i < order.items.length; i++) ...<Widget>[
-            _ItemRow(item: order.items[i]),
-            if (i != order.items.length - 1)
-              const Divider(height: 1, color: DirectoColors.border),
-          ],
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-            decoration: BoxDecoration(
-              color: DirectoColors.panel,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: <Widget>[
-                _TotalLine(
-                  label: 'Sous-total',
-                  value: formatCents(order.totalCents),
+          const SizedBox(height: 26),
+          Text('ARTICLES', style: _labelStyle),
+          const SizedBox(height: 6),
+          for (final item in order.items) _ItemLines(item: item),
+          const Divider(height: 36, color: DirectoColors.border),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: <Widget>[
+              const Text(
+                'Total',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: DirectoColors.secondary,
                 ),
-                _TotalLine(
-                  label: 'dont TVA (10 %)',
-                  value: formatCents(tvaCents),
+              ),
+              const SizedBox(width: 18),
+              Text(
+                formatCents(order.totalCents),
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: DirectoColors.ink,
                 ),
-                const Divider(height: 17, color: DirectoColors.border),
-                _TotalLine(
-                  label: 'Total',
-                  value: formatCents(order.totalCents),
-                  bold: true,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
+  static const TextStyle _labelStyle = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0.9,
+    color: DirectoColors.faint,
+  );
+
   Widget _actions(KitchenOrder order) {
     final notifier = ref.read(ordersProvider.notifier);
     return Container(
-      padding: const EdgeInsets.fromLTRB(30, 16, 30, 24),
+      padding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
       decoration: const BoxDecoration(
-        color: DirectoColors.card,
-        border: Border(top: BorderSide(color: Color(0xFFF0F0F2))),
+        color: Colors.white,
+        border: Border(top: BorderSide(color: DirectoColors.border)),
       ),
       child: switch (order.status) {
         OrderStatus.nouvelle => _newActions(order),
-        OrderStatus.preparation => Row(
-            children: <Widget>[
-              _PrintButton(onTap: () => _print(order)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _PrimaryButton(
-                  label: 'Commande prête',
-                  icon: Icons.check_circle_outline,
-                  color: DirectoColors.terracotta,
-                  onTap: () {
-                    notifier.markReady(order.id);
-                    _snack(
-                      'Commande ${order.displayNumber} prête — '
-                      'le livreur est prévenu.',
-                    );
-                  },
-                ),
-              ),
-            ],
+        OrderStatus.preparation => _PrimaryButton(
+            label: 'Commande prête',
+            icon: Icons.check_circle_outline,
+            color: DirectoColors.terracotta,
+            onTap: () {
+              notifier.markReady(order.id);
+              showSnack(
+                context,
+                'Commande ${order.displayNumber} prête — '
+                'le livreur est prévenu.',
+              );
+            },
           ),
-        OrderStatus.prete => Row(
-            children: <Widget>[
-              _PrintButton(onTap: () => _print(order)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _PrimaryButton(
-                  label: 'Remise au livreur',
-                  icon: Icons.delivery_dining,
-                  color: DirectoColors.ink,
-                  onTap: () {
-                    notifier.markHandoff(order.id);
-                    _snack(
-                      'Commande ${order.displayNumber} remise au livreur.',
-                    );
-                  },
-                ),
-              ),
-            ],
+        OrderStatus.prete => _PrimaryButton(
+            label: 'Remise au livreur',
+            icon: Icons.delivery_dining,
+            color: DirectoColors.ink,
+            onTap: () {
+              notifier.markHandoff(order.id);
+              Navigator.of(context).pop();
+              showSnack(
+                context,
+                'Commande ${order.displayNumber} remise au livreur.',
+              );
+            },
           ),
         OrderStatus.terminee => const _DoneBanner(
             icon: Icons.check_circle,
@@ -351,14 +435,9 @@ class _OrderDetailState extends ConsumerState<OrderDetail> {
     );
   }
 
-  void _print(KitchenOrder order) {
-    _snack(
-      'Ticket ${order.displayNumber} envoyé à l\'imprimante cuisine',
-    );
-  }
-
   Widget _newActions(KitchenOrder order) {
     final notifier = ref.read(ordersProvider.notifier);
+    final prep = _selectedPrep ?? order.prepMinutes;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -373,14 +452,20 @@ class _OrderDetailState extends ConsumerState<OrderDetail> {
               ),
             ),
             const SizedBox(width: 12),
-            for (final minutes in _prepChoices) ...<Widget>[
-              _PrepChip(
-                minutes: minutes,
-                selected: minutes == _selectedPrep,
-                onTap: () => setState(() => _selectedPrep = minutes),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (final minutes in _prepChoices)
+                    _PrepChip(
+                      minutes: minutes,
+                      selected: minutes == prep,
+                      onTap: () => setState(() => _selectedPrep = minutes),
+                    ),
+                ],
               ),
-              const SizedBox(width: 8),
-            ],
+            ),
           ],
         ),
         if (_showRejectReasons) ...<Widget>[
@@ -393,7 +478,9 @@ class _OrderDetailState extends ConsumerState<OrderDetail> {
                 OutlinedButton(
                   onPressed: () {
                     notifier.reject(order.id, reason);
-                    _snack(
+                    Navigator.of(context).pop();
+                    showSnack(
+                      context,
                       'Commande ${order.displayNumber} refusée — $reason.',
                     );
                   },
@@ -421,16 +508,17 @@ class _OrderDetailState extends ConsumerState<OrderDetail> {
         Row(
           children: <Widget>[
             SizedBox(
-              height: 76,
+              height: 72,
               child: OutlinedButton(
                 onPressed: () =>
                     setState(() => _showRejectReasons = !_showRejectReasons),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: DirectoColors.red,
-                  side: const BorderSide(color: DirectoColors.border, width: 1.5),
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  side:
+                      const BorderSide(color: DirectoColors.border, width: 1.5),
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(18),
                   ),
                   textStyle: const TextStyle(
                     fontSize: 17,
@@ -441,18 +529,17 @@ class _OrderDetailState extends ConsumerState<OrderDetail> {
               ),
             ),
             const SizedBox(width: 12),
-            _PrintButton(onTap: () => _print(order)),
-            const SizedBox(width: 12),
             Expanded(
               child: _PrimaryButton(
                 label: 'Accepter la commande',
                 icon: Icons.check,
                 color: DirectoColors.green,
                 onTap: () {
-                  notifier.accept(order.id, _selectedPrep);
-                  _snack(
+                  notifier.accept(order.id, prep);
+                  showSnack(
+                    context,
                     'Commande ${order.displayNumber} acceptée — '
-                    'prête dans $_selectedPrep min.',
+                    'prête dans $prep min.',
                   );
                 },
               ),
@@ -464,244 +551,146 @@ class _OrderDetailState extends ConsumerState<OrderDetail> {
   }
 }
 
-class _EmptyDetail extends StatelessWidget {
-  const _EmptyDetail();
+class _DetailField extends StatelessWidget {
+  const _DetailField({required this.label, required this.value});
+
+  final String label;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.receipt_long_outlined,
-              size: 56,
-              color: DirectoColors.faint,
-            ),
-            SizedBox(height: 16),
-            Text(
-              'Aucune commande sélectionnée',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: DirectoColors.secondary,
-              ),
-            ),
-            SizedBox(height: 6),
-            Text(
-              'Touchez une commande dans la liste pour voir le détail.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15, color: DirectoColors.faint),
-            ),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.9,
+            color: DirectoColors.faint,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: DirectoColors.ink,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+      decoration: BoxDecoration(
+        color: DirectoColors.panel,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+          color: DirectoColors.ink,
         ),
       ),
     );
   }
 }
 
-class _PersonCard extends StatelessWidget {
-  const _PersonCard({
-    required this.label,
-    required this.name,
-    required this.meta,
-    required this.avatarColor,
-    required this.initials,
-  });
-
-  final String label;
-  final String name;
-  final String meta;
-  final Color avatarColor;
-  final String initials;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      decoration: BoxDecoration(
-        color: DirectoColors.panel,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: avatarColor,
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              initials,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  label.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
-                    color: DirectoColors.faint,
-                  ),
-                ),
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w800,
-                    height: 1.2,
-                    color: DirectoColors.ink,
-                  ),
-                ),
-                Text(
-                  meta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: DirectoColors.secondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item});
+/// Item line with options indented underneath, prices right-aligned.
+class _ItemLines extends StatelessWidget {
+  const _ItemLines({required this.item});
 
   final OrderItem item;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 13),
-      child: Row(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Container(
-            constraints: const BoxConstraints(minWidth: 38),
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(
-              color: DirectoColors.ink,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '${item.quantity}×',
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  item.name,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  '${item.quantity}×  ${item.name}',
                   style: const TextStyle(
-                    fontSize: 18.5,
-                    fontWeight: FontWeight.w600,
-                    height: 1.25,
+                    fontSize: 17.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
                     color: DirectoColors.ink,
                   ),
                 ),
-                if (item.modifiers.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 3),
-                  Text.rich(
-                    TextSpan(
-                      children: <InlineSpan>[
-                        for (var i = 0; i < item.modifiers.length; i++) ...<InlineSpan>[
-                          if (i > 0) const TextSpan(text: ' · '),
-                          TextSpan(
-                            text: item.modifiers[i].name,
-                            style: item.modifiers[i].isWarning
-                                ? const TextStyle(
-                                    color: Color(0xFFB45309),
-                                    fontWeight: FontWeight.w800,
-                                  )
-                                : null,
-                          ),
-                        ],
-                      ],
-                    ),
-                    style: const TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.45,
-                      color: DirectoColors.secondary,
+              ),
+              const SizedBox(width: 16),
+              Text(
+                formatCents(item.lineTotalCents),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: DirectoColors.ink,
+                ),
+              ),
+            ],
+          ),
+          for (final mod in item.modifiers)
+            Padding(
+              padding: const EdgeInsets.only(left: 34, top: 3),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      mod.isWarning ? '!! ${mod.name}' : mod.name,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight:
+                            mod.isWarning ? FontWeight.w800 : FontWeight.w500,
+                        color: mod.isWarning
+                            ? const Color(0xFFB45309)
+                            : DirectoColors.secondary,
+                      ),
                     ),
                   ),
+                  if (mod.priceCents != 0)
+                    Text(
+                      formatCents(mod.totalCents),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: DirectoColors.secondary,
+                      ),
+                    ),
                 ],
-              ],
+              ),
             ),
-          ),
-          const SizedBox(width: 14),
-          Text(
-            formatCents(item.lineTotalCents),
-            style: const TextStyle(
-              fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              color: DirectoColors.ink,
+          if (item.instructions?.trim().isNotEmpty ?? false)
+            Padding(
+              padding: const EdgeInsets.only(left: 34, top: 3),
+              child: Text(
+                '« ${item.instructions!.trim()} »',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w600,
+                  color: DirectoColors.secondary,
+                ),
+              ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TotalLine extends StatelessWidget {
-  const _TotalLine({
-    required this.label,
-    required this.value,
-    this.bold = false,
-  });
-
-  final String label;
-  final String value;
-  final bool bold;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontSize: bold ? 18 : 15,
-      fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-      color: bold ? DirectoColors.ink : const Color(0xFF4B4D55),
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: <Widget>[
-          Text(label, style: style),
-          Text(value, style: style),
         ],
       ),
     );
@@ -728,7 +717,7 @@ class _PrepChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
@@ -739,40 +728,10 @@ class _PrepChip extends StatelessWidget {
           child: Text(
             '$minutes min',
             style: TextStyle(
-              fontSize: 16,
+              fontSize: 15.5,
               fontWeight: FontWeight.w800,
               color: selected ? Colors.white : const Color(0xFF4B4D55),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PrintButton extends StatelessWidget {
-  const _PrintButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 76,
-      child: OutlinedButton.icon(
-        onPressed: onTap,
-        icon: const Icon(Icons.print_outlined, size: 22),
-        label: const Text('Imprimer'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: DirectoColors.ink,
-          side: const BorderSide(color: DirectoColors.border, width: 1.5),
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          textStyle: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
           ),
         ),
       ),
@@ -796,7 +755,7 @@ class _PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 76,
+      height: 72,
       child: FilledButton.icon(
         onPressed: onTap,
         icon: Icon(icon, size: 26),
@@ -805,10 +764,10 @@ class _PrimaryButton extends StatelessWidget {
           backgroundColor: color,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
           ),
           textStyle: const TextStyle(
-            fontSize: 22,
+            fontSize: 21,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -826,10 +785,10 @@ class _DoneBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 76,
+      height: 72,
       decoration: BoxDecoration(
         color: DirectoColors.statusPreteBg,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
       ),
       alignment: Alignment.center,
       child: Row(
@@ -840,7 +799,7 @@ class _DoneBanner extends StatelessWidget {
           Text(
             text,
             style: const TextStyle(
-              fontSize: 20,
+              fontSize: 19,
               fontWeight: FontWeight.w800,
               color: DirectoColors.statusPreteText,
             ),

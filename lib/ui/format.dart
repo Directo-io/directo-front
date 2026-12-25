@@ -25,11 +25,8 @@ String formatTime(DateTime time) {
 /// "Yanis K." -> "YK", "Emma" -> "E", ""/null -> "?".
 String initialsOf(String? name) {
   if (name == null || name.trim().isEmpty) return '?';
-  final parts = name
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((p) => p.isNotEmpty)
-      .toList();
+  final parts =
+      name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
   if (parts.isEmpty) return '?';
   final first = parts.first[0].toUpperCase();
   if (parts.length == 1) return first;

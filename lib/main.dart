@@ -6,6 +6,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'core/theme.dart';
+import 'data/providers.dart';
 import 'ui/screens/app_shell.dart';
 
 Future<void> main() async {
@@ -24,17 +25,25 @@ Future<void> main() async {
   runApp(const ProviderScope(child: DirectoApp()));
 }
 
-class DirectoApp extends StatelessWidget {
+class DirectoApp extends ConsumerWidget {
   const DirectoApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final language = ref.watch(
+      settingsProvider.select((s) => s.language),
+    );
     return MaterialApp(
       title: 'Directo',
       debugShowCheckedModeBanner: false,
       theme: DirectoTheme.light,
-      locale: const Locale('fr', 'FR'),
-      supportedLocales: const <Locale>[Locale('fr', 'FR')],
+      locale: language == 'ar'
+          ? const Locale('ar', 'EG')
+          : const Locale('fr', 'FR'),
+      supportedLocales: const <Locale>[
+        Locale('fr', 'FR'),
+        Locale('ar', 'EG'),
+      ],
       localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,

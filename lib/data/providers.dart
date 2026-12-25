@@ -10,13 +10,18 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' hide Provider;
+import 'package:riverpod/riverpod.dart' as rp show Provider;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/order.dart';
 import 'alert_service.dart';
+import 'background_service.dart';
 import 'api_client.dart';
 import 'demo_generator.dart';
+import 'printer_service.dart';
+
+export 'printer_service.dart' show PrinterKind, PrinterKindX;
 
 // =====================================================================
 // Settings
@@ -35,6 +40,16 @@ class AppSettings {
     this.uberOpen = true,
     this.deliverooOpen = true,
     this.rushMode = false,
+    this.printerIp = '',
+    this.printerPort = 9100,
+    this.printerKind = PrinterKind.none,
+    this.printerName = '',
+    this.printerAddress = '',
+    this.soundEscalation = true,
+    this.courierLateSound = false,
+    this.brandTones = const {},
+    this.storefrontUrl = '',
+    this.language = 'fr',
   });
 
   /// DirectoBack base URL, e.g. http://localhost:4100.
@@ -64,6 +79,47 @@ class AppSettings {
   /// Coup de feu: demo arrivals come faster, UI can emphasise it.
   final bool rushMode;
 
+  /// Kitchen receipt printer. [printerKind] says how it is reached:
+  /// Wi-Fi (ESC/POS socket to [printerIp]:[printerPort]) or Bluetooth
+  /// SPP ([printerAddress] = MAC). [printerName] is the label shown
+  /// in Réglages (scan result name or IP).
+  final String printerIp;
+  final int printerPort;
+  final PrinterKind printerKind;
+  final String printerName;
+  final String printerAddress;
+
+  /// Repeat new-order alert every 30s, louder/faster, until acted on.
+  final bool soundEscalation;
+
+  /// Sound when a ready order waits >10 min for its courier.
+  final bool courierLateSound;
+
+  /// Per-brand alert tone (brand name -> 0 Grave / 1 Classique / 2 Aigu).
+  final Map<String, int> brandTones;
+
+  /// Direct-ordering storefront URL printed as QR on receipts.
+  final String storefrontUrl;
+
+  /// UI language: 'fr' (default) or 'ar' (nav/tabs, RTL).
+  final String language;
+
+  int toneForBrand(String brandName) => brandTones[brandName] ?? 1;
+
+  /// True when a printer is selected and reachable in principle.
+  bool get hasPrinter => switch (printerKind) {
+        PrinterKind.none => false,
+        PrinterKind.wifi => printerIp.trim().isNotEmpty,
+        PrinterKind.bluetooth => printerAddress.trim().isNotEmpty,
+      };
+
+  /// Human label of the selected printer, for Réglages.
+  String get printerLabel {
+    if (!hasPrinter) return 'Aucune imprimante sélectionnée';
+    if (printerName.trim().isNotEmpty) return printerName.trim();
+    return printerKind == PrinterKind.bluetooth ? printerAddress : printerIp;
+  }
+
   bool isOpen(Provider provider) => switch (provider) {
         Provider.uberEats => uberOpen,
         Provider.deliveroo => deliverooOpen,
@@ -87,6 +143,16 @@ class AppSettings {
     bool? uberOpen,
     bool? deliverooOpen,
     bool? rushMode,
+    String? printerIp,
+    int? printerPort,
+    PrinterKind? printerKind,
+    String? printerName,
+    String? printerAddress,
+    bool? soundEscalation,
+    bool? courierLateSound,
+    Map<String, int>? brandTones,
+    String? storefrontUrl,
+    String? language,
   }) {
     return AppSettings(
       baseUrl: baseUrl ?? this.baseUrl,
@@ -99,6 +165,16 @@ class AppSettings {
       uberOpen: uberOpen ?? this.uberOpen,
       deliverooOpen: deliverooOpen ?? this.deliverooOpen,
       rushMode: rushMode ?? this.rushMode,
+      printerIp: printerIp ?? this.printerIp,
+      printerPort: printerPort ?? this.printerPort,
+      printerKind: printerKind ?? this.printerKind,
+      printerName: printerName ?? this.printerName,
+      printerAddress: printerAddress ?? this.printerAddress,
+      soundEscalation: soundEscalation ?? this.soundEscalation,
+      courierLateSound: courierLateSound ?? this.courierLateSound,
+      brandTones: brandTones ?? this.brandTones,
+      storefrontUrl: storefrontUrl ?? this.storefrontUrl,
+      language: language ?? this.language,
     );
   }
 }
@@ -133,6 +209,23 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         deliverooOpen:
             prefs.getBool('${_prefix}deliverooOpen') ?? state.deliverooOpen,
         rushMode: prefs.getBool('${_prefix}rushMode') ?? state.rushMode,
+        printerIp: prefs.getString('${_prefix}printerIp') ?? state.printerIp,
+        printerPort: prefs.getInt('${_prefix}printerPort') ?? state.printerPort,
+        printerKind: PrinterKindX.fromStorage(
+          prefs.getString('${_prefix}printerKind'),
+        ),
+        printerName:
+            prefs.getString('${_prefix}printerName') ?? state.printerName,
+        printerAddress:
+            prefs.getString('${_prefix}printerAddress') ?? state.printerAddress,
+        soundEscalation:
+            prefs.getBool('${_prefix}soundEscalation') ?? state.soundEscalation,
+        courierLateSound: prefs.getBool('${_prefix}courierLateSound') ??
+            state.courierLateSound,
+        brandTones: _decodeTones(prefs.getString('${_prefix}brandTones')),
+        storefrontUrl:
+            prefs.getString('${_prefix}storefrontUrl') ?? state.storefrontUrl,
+        language: prefs.getString('${_prefix}language') ?? state.language,
       );
     } catch (_) {
       // No persistence available: defaults (demo mode) still work.
@@ -157,6 +250,19 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         prefs.setBool('${_prefix}uberOpen', s.uberOpen),
         prefs.setBool('${_prefix}deliverooOpen', s.deliverooOpen),
         prefs.setBool('${_prefix}rushMode', s.rushMode),
+        prefs.setString('${_prefix}printerIp', s.printerIp),
+        prefs.setInt('${_prefix}printerPort', s.printerPort),
+        prefs.setString('${_prefix}printerKind', s.printerKind.storageValue),
+        prefs.setString('${_prefix}printerName', s.printerName),
+        prefs.setString('${_prefix}printerAddress', s.printerAddress),
+        prefs.setBool('${_prefix}soundEscalation', s.soundEscalation),
+        prefs.setBool('${_prefix}courierLateSound', s.courierLateSound),
+        prefs.setString(
+          '${_prefix}brandTones',
+          s.brandTones.entries.map((e) => '${e.key}=${e.value}').join(';'),
+        ),
+        prefs.setString('${_prefix}storefrontUrl', s.storefrontUrl),
+        prefs.setString('${_prefix}language', s.language),
       ]);
     } catch (_) {
       // Persistence is best-effort; in-memory state already applied.
@@ -178,6 +284,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     String? restaurantName,
     bool? demoMode,
     bool? soundOn,
+    String? printerIp,
+    int? printerPort,
+    PrinterKind? printerKind,
+    String? printerName,
+    String? printerAddress,
   }) async {
     _update(state.copyWith(
       baseUrl: baseUrl,
@@ -186,6 +297,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       restaurantName: restaurantName,
       demoMode: demoMode,
       soundOn: soundOn,
+      printerIp: printerIp,
+      printerPort: printerPort,
+      printerKind: printerKind,
+      printerName: printerName,
+      printerAddress: printerAddress,
     ));
     await _persist();
   }
@@ -216,21 +332,68 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   }
 
   void setRushMode(bool value) => _update(state.copyWith(rushMode: value));
+
+  static Map<String, int> _decodeTones(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    final result = <String, int>{};
+    for (final part in raw.split(';')) {
+      final eq = part.lastIndexOf('=');
+      if (eq <= 0) continue;
+      final tone = int.tryParse(part.substring(eq + 1));
+      if (tone != null) result[part.substring(0, eq)] = tone.clamp(0, 2);
+    }
+    return result;
+  }
+
+  void setSoundEscalation(bool value) =>
+      _update(state.copyWith(soundEscalation: value));
+
+  void setCourierLateSound(bool value) =>
+      _update(state.copyWith(courierLateSound: value));
+
+  void setBrandTone(String brandName, int tone) {
+    _update(state.copyWith(
+      brandTones: {...state.brandTones, brandName: tone.clamp(0, 2)},
+    ));
+  }
+
+  void setStorefrontUrl(String url) =>
+      _update(state.copyWith(storefrontUrl: url.trim()));
+
+  void setLanguage(String language) =>
+      _update(state.copyWith(language: language));
+
+  /// Select the kitchen printer (scan result or manual entry).
+  /// Applies and persists immediately — no separate save tap.
+  void setPrinter({
+    required PrinterKind kind,
+    String name = '',
+    String ip = '',
+    int port = 9100,
+    String address = '',
+  }) {
+    _update(state.copyWith(
+      printerKind: kind,
+      printerName: name,
+      printerIp: ip,
+      printerPort: port,
+      printerAddress: address,
+    ));
+  }
 }
 
-final settingsProvider =
-    StateNotifierProvider<SettingsNotifier, AppSettings>(
+final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>(
   (ref) => SettingsNotifier(ref),
 );
 
 /// API client rebuilt whenever the server URL or token changes.
-final apiClientProvider = Provider<DirectoApiClient>((ref) {
+final apiClientProvider = rp.Provider<DirectoApiClient>((ref) {
   final baseUrl = ref.watch(settingsProvider.select((s) => s.baseUrl));
   final token = ref.watch(settingsProvider.select((s) => s.token));
   return DirectoApiClient(baseUrl: baseUrl, token: token);
 });
 
-final alertServiceProvider = Provider<AlertService>((ref) {
+final alertServiceProvider = rp.Provider<AlertService>((ref) {
   final service = AlertService();
   ref.onDispose(service.dispose);
   return service;
@@ -303,6 +466,7 @@ class OrdersState {
     this.filter = OrderFilter.enCours,
     this.demoOffline = false,
     this.demoMode = true,
+    this.queuedCount = 0,
   });
 
   final List<KitchenOrder> orders;
@@ -326,6 +490,9 @@ class OrdersState {
   /// can still badge demo data.
   final bool demoMode;
 
+  /// Offline actions waiting to replay (live mode banner).
+  final int queuedCount;
+
   /// Orders under the active filter tab, newest first.
   List<KitchenOrder> get filtered {
     final result = orders.where(filter.matches).toList()
@@ -335,7 +502,8 @@ class OrdersState {
 
   int countFor(OrderFilter f) => orders.where(f.matches).length;
 
-  int get nouvellesCount => countFor(OrderFilter.nouvelles);
+  int get nouvellesCount =>
+      orders.where((o) => o.status == OrderStatus.nouvelle).length;
 
   /// Lane views, oldest first (kitchen FIFO: longest-waiting on top).
   List<KitchenOrder> _lane(OrderStatus status) =>
@@ -378,6 +546,7 @@ class OrdersState {
     OrderFilter? filter,
     bool? demoOffline,
     bool? demoMode,
+    int? queuedCount,
   }) {
     return OrdersState(
       orders: orders ?? this.orders,
@@ -388,6 +557,7 @@ class OrdersState {
       filter: filter ?? this.filter,
       demoOffline: demoOffline ?? this.demoOffline,
       demoMode: demoMode ?? this.demoMode,
+      queuedCount: queuedCount ?? this.queuedCount,
     );
   }
 }
@@ -414,6 +584,11 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       _startPolling();
     }
 
+    _watchdog = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _watchdogTick(),
+    );
+
     _ref.listen<AppSettings>(settingsProvider, (previous, next) {
       if (!mounted || previous == null) return;
       if (next.demoMode != _demoMode) {
@@ -433,6 +608,12 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   /// rescheduled after every tick so cadence/backoff can change.
   Timer? _timer;
   final List<Timer> _autoAcceptTimers = [];
+
+  /// 30s tick: sound escalation for unaccepted orders +
+  /// courier-late checks for ready orders.
+  Timer? _watchdog;
+  int _escalationLevel = 0;
+  final Set<String> _courierLateAlerted = {};
 
   bool _pollInFlight = false;
 
@@ -516,6 +697,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     if (!mounted || !_demoMode || state.demoOffline) return;
     final open = _settings.openProviders;
     if (open.isEmpty) return;
+    if (!_ref.read(brandsProvider.notifier).anyOpen) return;
     _insertNewOrder(_demo.nextOrder(
       openProviders: open,
       now: DateTime.now(),
@@ -578,8 +760,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           ? const <KitchenOrder>[]
           : fetched
               .where((o) =>
-                  !known.contains(o.id) &&
-                  o.status == OrderStatus.nouvelle)
+                  !known.contains(o.id) && o.status == OrderStatus.nouvelle)
               .toList();
       _knownIds = fetched.map((o) => o.id).toSet();
 
@@ -588,8 +769,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       // still-queued offline actions are overwritten here; the
       // queue flush below replays them server-side and the next
       // poll reflects them again. Brief flicker, no lost action.
-      final selectedStillThere =
-          fetched.any((o) => o.id == state.selectedId);
+      final selectedStillThere = fetched.any((o) => o.id == state.selectedId);
       state = state.copyWith(
         orders: fetched,
         online: true,
@@ -641,6 +821,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         }
       }
     }
+    if (mounted) state = state.copyWith(queuedCount: _queue.length);
   }
 
   // ------------------------------------------------------------------
@@ -659,8 +840,12 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   void _announceNewOrder(KitchenOrder order) {
     if (_settings.soundOn) {
-      unawaited(_alert.newOrderAlert());
+      unawaited(_alert.newOrderAlert(
+        tone: _settings.toneForBrand(order.brandName),
+      ));
     }
+    // Heads-up + sound when backgrounded / screen off.
+    unawaited(BackgroundService.notifyNewOrder(order));
     if (_settings.autoAccept) {
       _autoAcceptTimers.add(Timer(_autoAcceptDelay, () {
         if (!mounted) return;
@@ -680,7 +865,36 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   void _stopAlertIfQueueClear() {
     if (state.nouvellesCount == 0) {
+      _escalationLevel = 0;
       unawaited(_alert.stopAlert());
+    }
+  }
+
+  /// Every 30s: re-alert unaccepted orders with rising urgency
+  /// (volume + pitch), and warn once per courier-late order.
+  void _watchdogTick() {
+    if (!mounted) return;
+    final settings = _settings;
+    final nouvelles =
+        state.orders.where((o) => o.status == OrderStatus.nouvelle).toList();
+    if (nouvelles.isNotEmpty && settings.soundOn && settings.soundEscalation) {
+      _escalationLevel++;
+      final tone = settings.toneForBrand(nouvelles.first.brandName);
+      unawaited(_alert.newOrderAlert(
+        tone: (tone + (_escalationLevel >= 2 ? 1 : 0)).clamp(0, 2),
+        volume: (0.7 + _escalationLevel * 0.15).clamp(0.0, 1.0),
+        force: true,
+      ));
+      unawaited(BackgroundService.notifyNewOrder(nouvelles.first));
+    }
+    if (settings.courierLateSound && settings.soundOn) {
+      for (final order in state.orders) {
+        if (order.courierLate && !_courierLateAlerted.contains(order.id)) {
+          _courierLateAlerted.add(order.id);
+          unawaited(_alert.playBurst(tone: 0));
+          unawaited(BackgroundService.notifyNewOrder(order));
+        }
+      }
     }
   }
 
@@ -690,8 +904,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   void select(String id) => state = state.copyWith(selectedId: id);
 
-  void setFilter(OrderFilter filter) =>
-      state = state.copyWith(filter: filter);
+  void setFilter(OrderFilter filter) => state = state.copyWith(filter: filter);
 
   // ------------------------------------------------------------------
   // Actions (optimistic; API follows in live mode)
@@ -723,7 +936,10 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   }
 
   Future<void> markReady(String id) {
-    _updateOrder(id, (o) => o.copyWith(status: OrderStatus.prete));
+    _updateOrder(
+      id,
+      (o) => o.copyWith(status: OrderStatus.prete, readyAt: DateTime.now()),
+    );
     return _runRemote(
       'commande prête',
       () => _ref.read(apiClientProvider).readyOrder(id),
@@ -759,6 +975,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       await call();
     } catch (e) {
       _queue.add(_PendingAction(description, call));
+      if (mounted) state = state.copyWith(queuedCount: _queue.length);
       if (mounted) {
         state = state.copyWith(
           online: false,
@@ -773,6 +990,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   @override
   void dispose() {
     _timer?.cancel();
+    _watchdog?.cancel();
     for (final timer in _autoAcceptTimers) {
       timer.cancel();
     }
@@ -820,4 +1038,64 @@ class MenuNotifier extends StateNotifier<List<MenuItem>> {
 
 final menuProvider = StateNotifierProvider<MenuNotifier, List<MenuItem>>(
   (ref) => MenuNotifier(ref),
+);
+
+// =====================================================================
+// Brands (multi-brand kitchen: pause per storefront)
+// =====================================================================
+
+class BrandsNotifier extends StateNotifier<List<Brand>> {
+  BrandsNotifier() : super(demoBrands) {
+    _load();
+  }
+
+  static const _prefix = 'directo.brandOpen.';
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      state = [
+        for (final brand in state)
+          brand.copyWith(
+            open: prefs.getBool('$_prefix${brand.id}') ?? brand.open,
+          ),
+      ];
+    } catch (_) {
+      // Defaults (all open) still work without persistence.
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await Future.wait([
+        for (final brand in state)
+          prefs.setBool('$_prefix${brand.id}', brand.open),
+      ]);
+    } catch (_) {
+      // Best-effort.
+    }
+  }
+
+  void setOpen(String id, bool open) {
+    state = [
+      for (final brand in state)
+        if (brand.id == id) brand.copyWith(open: open) else brand,
+    ];
+    unawaited(_persist());
+  }
+
+  /// "Suspendre toutes les marques" / reopen everything.
+  void setAllOpen(bool open) {
+    state = [for (final brand in state) brand.copyWith(open: open)];
+    unawaited(_persist());
+  }
+
+  bool get anyOpen => state.any((b) => b.open);
+  bool get allOpen => state.every((b) => b.open);
+}
+
+final brandsProvider = StateNotifierProvider<BrandsNotifier, List<Brand>>(
+  (ref) => BrandsNotifier(),
 );

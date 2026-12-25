@@ -27,10 +27,9 @@ extension ProviderX on Provider {
 /// Anything mentioning Deliveroo is Deliveroo; everything else
 /// ("uber", "uber_eats", "ubereats", unknown values) is Uber Eats,
 /// which is the safer default for badge rendering.
-Provider providerFromApi(String raw) =>
-    raw.toLowerCase().contains('deliveroo')
-        ? Provider.deliveroo
-        : Provider.uberEats;
+Provider providerFromApi(String raw) => raw.toLowerCase().contains('deliveroo')
+    ? Provider.deliveroo
+    : Provider.uberEats;
 
 /// Lifecycle of an order on the kitchen tablet.
 enum OrderStatus { nouvelle, preparation, prete, terminee, refusee }
@@ -82,31 +81,22 @@ OrderStatus orderStatusFromApi(String raw) {
   }
 }
 
-/// Filter tabs above the order feed.
-enum OrderFilter { enCours, nouvelles, preparation, pretes, terminees }
+/// Filter tabs above the order list (RusHour-style: three tabs).
+enum OrderFilter { enCours, terminees, annulees }
 
 extension OrderFilterX on OrderFilter {
   /// French tab label.
   String get label => switch (this) {
         OrderFilter.enCours => 'En cours',
-        OrderFilter.nouvelles => 'Nouvelles',
-        OrderFilter.preparation => 'En préparation',
-        OrderFilter.pretes => 'Prêtes',
         OrderFilter.terminees => 'Terminées',
+        OrderFilter.annulees => 'Annulées',
       };
 
   /// Whether [order] belongs under this tab.
-  ///
-  /// [OrderFilter.enCours] is everything not finished/refused;
-  /// [OrderFilter.terminees] groups finished and refused together
-  /// (the history view); the rest match one exact status.
   bool matches(KitchenOrder order) => switch (this) {
         OrderFilter.enCours => !order.status.isDone,
-        OrderFilter.nouvelles => order.status == OrderStatus.nouvelle,
-        OrderFilter.preparation =>
-          order.status == OrderStatus.preparation,
-        OrderFilter.pretes => order.status == OrderStatus.prete,
-        OrderFilter.terminees => order.status.isDone,
+        OrderFilter.terminees => order.status == OrderStatus.terminee,
+        OrderFilter.annulees => order.status == OrderStatus.refusee,
       };
 }
 
@@ -191,6 +181,12 @@ class KitchenOrder {
     this.promisedAt,
     this.prepMinutes = 15,
     this.note,
+    this.customerPhone,
+    this.deliveryPin,
+    this.customerOrderCount,
+    this.brandName = '',
+    this.readyAt,
+    this.scheduledFor,
   });
 
   /// Backend id (or demo id). Stable identity for selection/dedup.
@@ -229,12 +225,43 @@ class KitchenOrder {
   /// Order-level customer note / special instructions, if any.
   final String? note;
 
+  /// Customer phone as provided by the platform, when available.
+  final String? customerPhone;
+
+  /// Delivery PIN/code to hand over, when the platform provides one.
+  final String? deliveryPin;
+
+  /// How many orders this customer placed before, when known
+  /// (0 = first order). Null = unknown.
+  final int? customerOrderCount;
+
+  /// Brand / virtual restaurant the order came through
+  /// (multi-brand kitchens), empty when single-brand/unknown.
+  final String brandName;
+
+  /// When the order was marked ready (courier-late detection).
+  final DateTime? readyAt;
+
+  /// For scheduled orders: when preparation should start / the
+  /// customer expects it. Null = ASAP order.
+  final DateTime? scheduledFor;
+
+  bool get isScheduled => scheduledFor != null;
+
+  /// Ready >10 min without pickup = courier late.
+  bool get courierLate =>
+      status == OrderStatus.prete &&
+      readyAt != null &&
+      DateTime.now().difference(readyAt!).inMinutes >= 10;
+
+  int get readyWaitMinutes =>
+      readyAt == null ? 0 : DateTime.now().difference(readyAt!).inMinutes;
+
   /// Alias used by some widgets.
   String? get notes => note;
 
   /// Total number of articles (sum of quantities).
-  int get itemCount =>
-      items.fold<int>(0, (sum, item) => sum + item.quantity);
+  int get itemCount => items.fold<int>(0, (sum, item) => sum + item.quantity);
 
   /// True when staff must read carefully before cooking: a customer
   /// note, or an allergy modifier anywhere on the order.
@@ -252,6 +279,7 @@ class KitchenOrder {
     Object? promisedAt = _unset,
     int? prepMinutes,
     Object? note = _unset,
+    DateTime? readyAt,
   }) {
     return KitchenOrder(
       id: id,
@@ -259,8 +287,9 @@ class KitchenOrder {
       provider: provider,
       status: status ?? this.status,
       customerName: customerName,
-      courierName:
-          identical(courierName, _unset) ? this.courierName : courierName as String?,
+      courierName: identical(courierName, _unset)
+          ? this.courierName
+          : courierName as String?,
       courierEtaMinutes: identical(courierEtaMinutes, _unset)
           ? this.courierEtaMinutes
           : courierEtaMinutes as int?,
@@ -268,10 +297,17 @@ class KitchenOrder {
       totalCents: totalCents,
       currency: currency,
       receivedAt: receivedAt,
-      promisedAt:
-          identical(promisedAt, _unset) ? this.promisedAt : promisedAt as DateTime?,
+      promisedAt: identical(promisedAt, _unset)
+          ? this.promisedAt
+          : promisedAt as DateTime?,
       prepMinutes: prepMinutes ?? this.prepMinutes,
       note: identical(note, _unset) ? this.note : note as String?,
+      customerPhone: customerPhone,
+      deliveryPin: deliveryPin,
+      customerOrderCount: customerOrderCount,
+      brandName: brandName,
+      readyAt: readyAt ?? this.readyAt,
+      scheduledFor: scheduledFor,
     );
   }
 }
@@ -305,3 +341,26 @@ class MenuItem {
     );
   }
 }
+
+/// One brand (virtual restaurant) operated from the kitchen.
+/// Multi-brand is the RusHour model: several storefronts, one tablet.
+class Brand {
+  const Brand({required this.id, required this.name, this.open = true});
+
+  final String id;
+  final String name;
+
+  /// False = suspended ("En pause"): no new orders for this brand.
+  final bool open;
+
+  Brand copyWith({bool? open}) =>
+      Brand(id: id, name: name, open: open ?? this.open);
+}
+
+/// Generic demo brands (not a real operator's storefronts).
+const List<Brand> demoBrands = <Brand>[
+  Brand(id: 'tacos-co', name: 'Tacos & Co — Lyon 7e'),
+  Brand(id: 'pizza-napoli', name: 'Pizza Napoli — Lyon 7e'),
+  Brand(id: 'thai-street', name: 'Thai Street — Lyon 7e'),
+  Brand(id: 'burger-house', name: 'Burger House — Lyon 7e'),
+];

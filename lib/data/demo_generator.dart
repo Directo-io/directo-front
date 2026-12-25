@@ -109,17 +109,18 @@ class DemoOrderGenerator {
       final receivedAt = now.subtract(Duration(minutes: minutesAgo));
       final items = _randomItems(allergy: i == 0);
       orders.add(KitchenOrder(
-        id: 'demo-${_nextNumber}',
+        id: 'demo-$_nextNumber',
         displayNumber: '#${_nextNumber++}',
         provider: provider,
         status: status,
         customerName: _pick(_customerNames),
-        courierName: status == OrderStatus.prete ||
-                status == OrderStatus.terminee
-            ? _pick(_courierNames)
-            : null,
-        courierEtaMinutes:
-            status == OrderStatus.prete ? 2 + _random.nextInt(6) : null,
+        courierName:
+            status == OrderStatus.nouvelle ? null : _pick(_courierNames),
+        courierEtaMinutes: switch (status) {
+          OrderStatus.prete => 2 + _random.nextInt(6),
+          OrderStatus.preparation => 6 + _random.nextInt(10),
+          _ => null,
+        },
         items: items,
         totalCents: _totalOf(items),
         receivedAt: receivedAt,
@@ -130,6 +131,18 @@ class DemoOrderGenerator {
         note: i == 0
             ? 'ALLERGIE ARACHIDE — aucun contact, merci !'
             : (_random.nextInt(4) == 0 ? _pick(_notes) : null),
+        customerPhone: '06 ${10 + _random.nextInt(89)} '
+            '${10 + _random.nextInt(89)} ${10 + _random.nextInt(89)} '
+            '${10 + _random.nextInt(89)}',
+        deliveryPin: '${1000 + _random.nextInt(9000)}',
+        customerOrderCount: _random.nextInt(12),
+        brandName: demoBrands[i % demoBrands.length].name,
+        readyAt: status == OrderStatus.prete
+            ? now.subtract(Duration(minutes: i == 6 ? 13 : 4))
+            : null,
+        scheduledFor: i == 2 ? now.add(const Duration(minutes: 25)) : null,
+        // Courier assigned from preparation onwards in demo so the
+        // drawer header (courier + ETA) is visible right away.
       ));
     }
     return orders;
@@ -151,7 +164,7 @@ class DemoOrderGenerator {
     final allergy = _random.nextInt(10) == 0;
     final items = _randomItems(allergy: allergy);
     return KitchenOrder(
-      id: 'demo-${_nextNumber}',
+      id: 'demo-$_nextNumber',
       displayNumber: '#${_nextNumber++}',
       provider: openProviders[_random.nextInt(openProviders.length)],
       status: OrderStatus.nouvelle,
@@ -163,6 +176,12 @@ class DemoOrderGenerator {
       note: allergy
           ? 'ALLERGIE — voir le détail de la commande'
           : (_random.nextInt(5) == 0 ? _pick(_notes) : null),
+      customerPhone: '06 ${10 + _random.nextInt(89)} '
+          '${10 + _random.nextInt(89)} ${10 + _random.nextInt(89)} '
+          '${10 + _random.nextInt(89)}',
+      deliveryPin: '${1000 + _random.nextInt(9000)}',
+      customerOrderCount: _random.nextInt(12),
+      brandName: _pick(demoBrands).name,
     );
   }
 
@@ -220,17 +239,28 @@ class DemoOrderGenerator {
   /// "Tacos XL 3 viandes" → "tacos-xl-3-viandes" (stable menu ids).
   String _slug(String name) {
     const accents = {
-      'à': 'a', 'â': 'a', 'ä': 'a', 'é': 'e', 'è': 'e', 'ê': 'e',
-      'ë': 'e', 'î': 'i', 'ï': 'i', 'ô': 'o', 'ö': 'o', 'ù': 'u',
-      'û': 'u', 'ü': 'u', 'ç': 'c',
+      'à': 'a',
+      'â': 'a',
+      'ä': 'a',
+      'é': 'e',
+      'è': 'e',
+      'ê': 'e',
+      'ë': 'e',
+      'î': 'i',
+      'ï': 'i',
+      'ô': 'o',
+      'ö': 'o',
+      'ù': 'u',
+      'û': 'u',
+      'ü': 'u',
+      'ç': 'c',
     };
     final buffer = StringBuffer();
     for (final char in name.toLowerCase().split('')) {
       final plain = accents[char] ?? char;
       if (RegExp(r'[a-z0-9]').hasMatch(plain)) {
         buffer.write(plain);
-      } else if (buffer.isNotEmpty &&
-          !buffer.toString().endsWith('-')) {
+      } else if (buffer.isNotEmpty && !buffer.toString().endsWith('-')) {
         buffer.write('-');
       }
     }

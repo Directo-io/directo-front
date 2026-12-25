@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../core/theme.dart';
+import '../../data/background_service.dart';
 import '../../data/providers.dart';
-import '../format.dart';
+import '../strings.dart';
 import '../widgets/top_bar.dart';
 import 'history_screen.dart';
 import 'menu_screen.dart';
 import 'orders_screen.dart';
-import 'settings_screen.dart';
 
+/// RusHour-style shell: minimal top bar, content, bottom nav
+/// (Commandes / Produits / Historique). Réglages opens from the
+/// top-bar gear as its own page.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
@@ -17,67 +22,127 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Keep listening for orders in background / screen off.
+    BackgroundService.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeFirstLaunchPrompt();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    BackgroundService.appInForeground = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed) {
+      // Re-promote the service if Android stopped it meanwhile.
+      BackgroundService.start();
+    }
+  }
+
+  /// First launch: explain why Directo needs notifications +
+  /// battery-optimization exemption, then ask for both.
+  Future<void> _maybeFirstLaunchPrompt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('directo.backgroundPromptDone') ?? false) return;
+      await prefs.setBool('directo.backgroundPromptDone', true);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Recevoir les commandes en arrière-plan'),
+        content: const Text(
+          'Directo doit continuer à recevoir les commandes même '
+          'quand l\'application est en arrière-plan ou l\'écran éteint. '
+          'Pour cela, autorisez les notifications et exemptez Directo '
+          'de l\'optimisation de batterie.\n\n'
+          'Sans cela, Android peut endormir Directo et retarder '
+          'les commandes pendant le service.',
+          style: TextStyle(fontSize: 15.5, height: 1.45),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Plus tard'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Autoriser'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+    await BackgroundService.requestNotificationPermission();
+    await BackgroundService.requestIgnoreBatteryOptimizations();
+  }
 
   @override
   Widget build(BuildContext context) {
     final orders = ref.watch(ordersProvider);
     final settings = ref.watch(settingsProvider);
+    // Never show the offline banner in demo mode.
+    final showOffline = !settings.demoMode && !orders.online;
 
     return Scaffold(
       backgroundColor: DirectoColors.bg,
-      body: Row(
+      body: Column(
         children: <Widget>[
-          _Rail(
-            index: _index,
-            nouvellesCount: orders.nouvellesCount,
-            restaurantName: settings.restaurantName,
-            onSelect: (i) => setState(() => _index = i),
-          ),
+          const TopBar(),
+          if (showOffline)
+            Container(
+              width: double.infinity,
+              color: DirectoColors.red,
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.wifi_off, color: Colors.white, size: 20),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'HORS LIGNE — vérifiez la connexion.'
+                      '${orders.queuedCount > 0 ? ' ${orders.queuedCount} action(s) en attente de synchronisation.' : ' Les commandes peuvent être retardées.'}',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
-            child: Column(
-              children: <Widget>[
-                const TopBar(),
-                if (!orders.online)
-                  Container(
-                    width: double.infinity,
-                    color: DirectoColors.red,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 12,
-                    ),
-                    child: const Row(
-                      children: <Widget>[
-                        Icon(Icons.wifi_off, color: Colors.white, size: 22),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'HORS LIGNE — vérifiez la connexion. '
-                            'Les commandes peuvent être retardées.',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  child: IndexedStack(
-                    index: _index,
-                    children: const <Widget>[
-                      OrdersScreen(),
-                      MenuScreen(),
-                      HistoryScreen(),
-                      SettingsScreen(),
-                    ],
-                  ),
-                ),
+            child: IndexedStack(
+              index: _index,
+              children: const <Widget>[
+                OrdersScreen(),
+                MenuScreen(),
+                HistoryScreen(),
               ],
             ),
+          ),
+          _BottomNav(
+            index: _index,
+            nouvellesCount: orders.nouvellesCount,
+            strings: AppStrings(settings.language),
+            onSelect: (i) => setState(() => _index = i),
           ),
         ],
       ),
@@ -85,107 +150,58 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
-class _Rail extends StatelessWidget {
-  const _Rail({
+class _BottomNav extends StatelessWidget {
+  const _BottomNav({
     required this.index,
     required this.nouvellesCount,
-    required this.restaurantName,
+    required this.strings,
     required this.onSelect,
   });
 
   final int index;
   final int nouvellesCount;
-  final String restaurantName;
+  final AppStrings strings;
   final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 84,
       decoration: const BoxDecoration(
         color: DirectoColors.bg,
-        border: Border(right: BorderSide(color: DirectoColors.border)),
+        border: Border(top: BorderSide(color: DirectoColors.border)),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 18),
-      child: Column(
-        children: <Widget>[
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: DirectoColors.terracotta,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: const <BoxShadow>[
-                BoxShadow(
-                  color: Color(0x59D94F30),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
-                ),
-              ],
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: <Widget>[
+            _NavItem(
+              icon: Icons.receipt_long_outlined,
+              label: strings.commandes,
+              active: index == 0,
+              badge: nouvellesCount,
+              onTap: () => onSelect(0),
             ),
-            alignment: Alignment.center,
-            child: const Text(
-              'D',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
+            _NavItem(
+              icon: Icons.restaurant_menu,
+              label: strings.produits,
+              active: index == 1,
+              onTap: () => onSelect(1),
             ),
-          ),
-          const SizedBox(height: 18),
-          _RailButton(
-            icon: Icons.receipt_long_outlined,
-            label: 'Commandes',
-            active: index == 0,
-            badge: nouvellesCount,
-            onTap: () => onSelect(0),
-          ),
-          _RailButton(
-            icon: Icons.restaurant_menu,
-            label: 'Menu',
-            active: index == 1,
-            onTap: () => onSelect(1),
-          ),
-          _RailButton(
-            icon: Icons.history,
-            label: 'Historique',
-            active: index == 2,
-            onTap: () => onSelect(2),
-          ),
-          const Spacer(),
-          _RailButton(
-            icon: Icons.settings_outlined,
-            label: 'Réglages',
-            active: index == 3,
-            onTap: () => onSelect(3),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: DirectoColors.green,
-              shape: BoxShape.circle,
+            _NavItem(
+              icon: Icons.history,
+              label: strings.historique,
+              active: index == 2,
+              onTap: () => onSelect(2),
             ),
-            alignment: Alignment.center,
-            child: Text(
-              initialsOf(restaurantName),
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _RailButton extends StatelessWidget {
-  const _RailButton({
+class _NavItem extends StatelessWidget {
+  const _NavItem({
     required this.icon,
     required this.label,
     required this.active,
@@ -202,62 +218,53 @@ class _RailButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active ? DirectoColors.terracotta : DirectoColors.secondary;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: active ? DirectoColors.statusNouvelleBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: SizedBox(
-            width: 68,
-            child: Stack(
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 10, 2, 8),
-                  child: Column(
-                    children: <Widget>[
-                      Icon(icon, size: 26, color: color),
-                      const SizedBox(height: 4),
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: color,
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  Icon(icon, size: 25, color: color),
+                  if (badge > 0)
+                    Positioned(
+                      top: -6,
+                      right: -14,
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 20),
+                        height: 20,
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        decoration: BoxDecoration(
+                          color: DirectoColors.terracotta,
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (badge > 0)
-                  Positioned(
-                    top: 4,
-                    right: 6,
-                    child: Container(
-                      constraints: const BoxConstraints(minWidth: 20),
-                      height: 20,
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      decoration: BoxDecoration(
-                        color: DirectoColors.terracotta,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '$badge',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                        alignment: Alignment.center,
+                        child: Text(
+                          '$badge',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ],
           ),
         ),
       ),

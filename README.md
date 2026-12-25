@@ -1,9 +1,12 @@
 # Directo — tablet app
 
 Android tablet app for Directo: Uber Eats + Deliveroo orders in one feed,
-designed for kitchen staff during a Friday rush. Light plain-white UI,
-split view (order feed + detail), filter tabs, auto-accept, prep-time
-stepper, per-provider open/pause, menu availability, history. French UI.
+designed for kitchen staff during a Friday rush. RusHour-simple plain-white
+UI: minimal top bar (PAUSE brand modal + avatar menu), bottom nav
+(Commandes / Produits / Historique), one clean row per order, right-side
+order drawer, multi-brand pause, printer autoscan (Wi-Fi + Bluetooth).
+French UI. Demo mode on by default; go live in Paramètres (URL + token,
+demo off).
 
 Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
@@ -53,3 +56,73 @@ show the app without a backend.
 
 Token is pasted manually until a login flow exists. Release build uses
 debug signing — set up a keystore before distributing.
+
+## Go live (demo → production)
+
+The app ships production-ready with demo mode ON by default
+(clearly badged DÉMO, seeded orders, no login wall). When the
+backend is ready:
+
+1. Réglages → enter the DirectoBack URL and Firebase ID token.
+2. Turn OFF "Mode démo".
+3. Tap "Enregistrer les réglages".
+
+No restart needed: demo data is cleared immediately, the DÉMO
+badge disappears, and the tablet starts polling live orders
+every 5 seconds.
+
+## Printing
+
+Tap "Imprimer" on an order — printing is explicit only, never
+automatic (not on accept, not on arrival), and works in demo
+mode (receipt carries a DÉMO line). Configure the kitchen
+printer in Réglages: ESC/POS network printer IP + port
+(default 9100). Without a configured printer, Imprimer shows a
+receipt preview instead.
+
+## Background order listening (anti-RusHour)
+
+Orders must arrive even when Directo is in background or the screen is
+off — no "reopen the app to see orders".
+
+- Android foreground service (`DirectoForegroundService`, types
+  dataSync|mediaPlayback) with a persistent low-priority notification
+  "Directo — en écoute des commandes". It keeps the Flutter process
+  (Dart polling every 5s / demo arrivals) alive and holds a partial
+  wake lock so polling continues screen-off (kitchen tablet, plugged in).
+- `START_STICKY`, restart alarm on swipe-away (`onTaskRemoved`), and a
+  `BOOT_COMPLETED` receiver restart listening after reboot/power cut —
+  all best-effort within Android/OEM limits.
+- New order while backgrounded: heads-up notification (high-importance
+  channel, sound + vibration) plus the in-app alert sound. In
+  foreground, only the in-app alert plays.
+- First launch prompts (French) to allow notifications and exempt
+  Directo from battery optimization
+  (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Paramètres → "Écoute en
+  arrière-plan" shows live status (service / notifications / battery)
+  with fix buttons.
+- Permissions: FOREGROUND_SERVICE(+DATA_SYNC/MEDIA_PLAYBACK),
+  POST_NOTIFICATIONS, WAKE_LOCK, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+  RECEIVE_BOOT_COMPLETED. Note: aggressive OEM battery managers can
+  still kill the service; the exemption + persistent notification are
+  the standard mitigation. A real release keystore is still needed
+  before Play Store distribution (current APK is debug-signed).
+
+## Printer autoscan
+
+Paramètres avatar → Imprimantes → "Rechercher": probes the tablet's
+Wi-Fi /24 subnet on TCP 9100 (ESC/POS) and lists paired Bluetooth
+devices (SPP print via platform channel; pair the printer in Android
+settings first). Tap to select, "Ticket de test" to verify, manual IP
+as fallback. Printing is explicit-tap only, never auto, demo included.
+
+## Roadmap (backend-dependent, "bientôt" in Paramètres)
+
+- Bad-review alert (platform review webhooks), price-parity check
+  (platform menu APIs), auto prep-time (kitchen load model),
+  one-tap 86 sync across platforms (menu write APIs), remote help
+  (screen-share consent flow). Toggles are present but disabled
+  until DirectoBack exposes these.
+- Arabic: nav/tabs/pause translated with RTL; full UI translation
+  is structured via `lib/ui/strings.dart` and can grow string by
+  string. No kiosk/tablet lock by design (owner decision).

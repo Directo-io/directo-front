@@ -28,8 +28,7 @@ class ProviderBadge extends StatelessWidget {
         style: TextStyle(
           fontSize: 12.5,
           fontWeight: FontWeight.w800,
-          color:
-              isUber ? DirectoColors.uberText : DirectoColors.deliverooText,
+          color: isUber ? DirectoColors.uberText : DirectoColors.deliverooText,
         ),
       ),
     );
@@ -37,7 +36,8 @@ class ProviderBadge extends StatelessWidget {
   }
 }
 
-/// Status pill (Nouvelle / En préparation / Prête / Terminée / Refusée).
+/// Status pill. "Prête" is solid green with a check (RusHour
+/// pattern) so ready orders pop from across the kitchen.
 class StatusPill extends StatelessWidget {
   const StatusPill({super.key, required this.status});
 
@@ -45,33 +45,52 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg) = switch (status) {
+    final (bg, fg, icon) = switch (status) {
       OrderStatus.nouvelle => (
           DirectoColors.statusNouvelleBg,
           DirectoColors.statusNouvelleText,
+          null,
         ),
       OrderStatus.preparation => (
           DirectoColors.statusPreparationBg,
           DirectoColors.statusPreparationText,
+          null,
         ),
       OrderStatus.prete => (
+          const Color(0xFF1F9D55),
+          Colors.white,
+          Icons.check,
+        ),
+      OrderStatus.terminee => (
           DirectoColors.statusPreteBg,
           DirectoColors.statusPreteText,
+          Icons.check,
         ),
-      OrderStatus.terminee || OrderStatus.refusee => (
-          DirectoColors.statusTermineeBg,
-          DirectoColors.statusTermineeText,
+      OrderStatus.refusee => (
+          DirectoColors.etaRedBg,
+          DirectoColors.etaRedText,
+          Icons.close,
         ),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        status.label,
-        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: fg),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Icon(icon, size: 15, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            status.label,
+            style:
+                TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: fg),
+          ),
+        ],
       ),
     );
   }

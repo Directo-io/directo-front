@@ -10,8 +10,8 @@ abstract final class DirectoColors {
   static const Color secondary = Color(0xFF6E6E73);
   static const Color faint = Color(0xFFA1A1A6);
 
-  static const Color terracotta = Color(0xFFD94F30);
-  static const Color terracottaSoftBorder = Color(0xFFF3B79F);
+  static const Color terracotta = Color(0xFFFF5027);
+  static const Color terracottaSoftBorder = Color(0xFFFFC4B2);
   static const Color green = Color(0xFF1B6B4A);
   static const Color red = Color(0xFFB42318);
 
