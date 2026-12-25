@@ -1351,7 +1351,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const SizedBox(height: 28),
                 Center(
                   child: Text(
-                    'Directo · Version 1.3.0'
+                    'Directo · Version 1.3.1'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: const TextStyle(
                       fontSize: 13,

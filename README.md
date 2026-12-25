@@ -10,6 +10,18 @@ demo off).
 
 Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
+## Changelog
+
+- **1.3.1** — Top-bar layout fix: the DÉMO / PAUSE / avatar cluster now
+  sits flush at the right edge. Cause: restaurant name was a loose
+  `Flexible` next to a `Spacer`; the two split the free space and the
+  unused loose-flex space piled up after the cluster. Name is now a
+  `ConstrainedBox` (max 360 px, ellipsis) with a single `Spacer`.
+- **1.3.0** — Multi-brand/multi-tenant front-end (brand/store/location
+  ids, brand chips + filter, per-brand catalogs/pause/tones, per-store
+  pause with rollback) + store-offline banner, payout/dispute history,
+  review flywheel, onboarding wizard, supplier cut-off reminder.
+
 ## Build on Mac
 
 ```bash

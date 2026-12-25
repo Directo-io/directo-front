@@ -42,7 +42,12 @@ class TopBar extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Flexible(
+          // Capped width, not Flexible: a loose Flexible + Spacer
+          // split the free space and the unused loose-flex space
+          // piles up after the right cluster, leaving it short of
+          // the right edge. One Spacer = cluster flush right.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
             child: Text(
               settings.restaurantName,
               maxLines: 1,
@@ -214,7 +219,7 @@ class _AvatarMenu extends ConsumerWidget {
         const PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 1.3.0',
+            'Directo · Version 1.3.1',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
