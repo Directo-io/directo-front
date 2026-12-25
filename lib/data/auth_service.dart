@@ -1,11 +1,10 @@
 /// Firebase Auth for the Directo tablet.
 ///
-/// Configuration comes from `--dart-define` values (see README,
-/// "Firebase Auth") or, on Android, from a real
-/// `android/app/google-services.json` (package com.directo.directo)
-/// supplied by Youssef/Astra. No config values are baked into the
-/// repo: without them [init] reports unavailable and the app runs
-/// in demo mode only — there is no manual-token fallback.
+/// Configuration defaults mirror the registered Android app
+/// (com.directo.directo, project platto-11fee) in
+/// `android/app/google-services.json`; `--dart-define` values
+/// override per environment. Client config only — no secrets,
+/// and no manual-token fallback.
 library;
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -21,21 +20,24 @@ import 'package:firebase_core/firebase_core.dart';
 ///     --dart-define=FIREBASE_PROJECT_ID=...
 class FirebaseConfig {
   const FirebaseConfig({
-    this.apiKey = const String.fromEnvironment('FIREBASE_API_KEY'),
-    this.appId = const String.fromEnvironment('FIREBASE_APP_ID'),
-    // Verified by Astra: project platto-11fee, sender below.
-    // Android appId/apiKey do NOT exist yet (zero Android app
-    // registrations) — never reuse the web app ID. They arrive
-    // via dart-define or google-services.json once Youssef
-    // registers com.directo.directo in the Firebase console.
+    this.apiKey = const String.fromEnvironment('FIREBASE_API_KEY',
+        defaultValue: 'AIzaSyBZ-uGjarMBzWN5YOVkUI6hVOXKfye6wDk'),
+    this.appId = const String.fromEnvironment('FIREBASE_APP_ID',
+        defaultValue: '1:471845125693:android:75bbefc6d6055e9d82b454'),
+    // Android registration ACTIVE (Astra, 2026-12-26): project
+    // platto-11fee, package com.directo.directo. Defaults below
+    // mirror android/app/google-services.json (client config,
+    // not secrets); dart-define overrides per environment.
     this.messagingSenderId = const String.fromEnvironment(
         'FIREBASE_MESSAGING_SENDER_ID',
         defaultValue: '471845125693'),
     this.projectId = const String.fromEnvironment('FIREBASE_PROJECT_ID',
         defaultValue: 'platto-11fee'),
-    this.authDomain = const String.fromEnvironment('FIREBASE_AUTH_DOMAIN'),
+    this.authDomain = const String.fromEnvironment('FIREBASE_AUTH_DOMAIN',
+        defaultValue: 'platto-11fee.firebaseapp.com'),
     this.storageBucket =
-        const String.fromEnvironment('FIREBASE_STORAGE_BUCKET'),
+        const String.fromEnvironment('FIREBASE_STORAGE_BUCKET',
+            defaultValue: 'platto-11fee.firebasestorage.app'),
   });
 
   final String apiKey;
@@ -113,6 +115,7 @@ class AuthService {
   /// Email/password sign-in. Throws [AuthException] with a
   /// French, kitchen-safe message on failure.
   Future<User> signIn(String email, String password) async {
+    await init(); // retry: transient init failure must not brick login
     final auth = _auth;
     if (auth == null) {
       throw const AuthException(

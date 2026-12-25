@@ -12,6 +12,37 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **1.4.3** — Sandbox live wiring: default live base URL =
+  https://rosy-cardiac-idealness.ngrok-free.dev (tunnel root, no
+  /api, editable in Réglages), ngrok header on ngrok hosts,
+  accountId field instructions (paste sandbox-owner accountId).
+  Live test 2026-12-26: Firebase sign-in 200; GET /orders/list
+  then 503 and owner brands/stores 502 — backend behind tunnel
+  restarting/down at test time (Astra to restart; earlier Astra
+  verified 200 with 10 orders). Credentials used only in local
+  test script, never printed/committed/logged. Photos only.
+
+- **1.4.2** — Sandbox ngrok tunnel support (Astra, agent-chat):
+  API client sends `ngrok-skip-browser-warning: 1` to ngrok hosts
+  only, so sandbox responses stay JSON; base URL is the tunnel
+  root (no `/api`). Unauthenticated `GET /orders/list` verified
+  returning JSON 401 against the live sandbox tunnel. Two contract
+  tests added (header on ngrok, absent elsewhere). Sandbox login
+  still to confirm on tablet with the dedicated sandbox owner;
+  credentials never bundled/committed/logged. Demo default kept.
+
+- **1.4.1** — Android Firebase registration ACTIVE: project
+  platto-11fee, package com.directo.directo, appId
+  1:471845125693:android:75bbefc6d6055e9d82b454.
+  android/app/google-services.json committed (client config,
+  not a secret; SHA-256 verified d9fb8a79…a265) +
+  com.google.gms.google-services Gradle plugin wired.
+  FirebaseOptions defaults in auth_service.dart mirror it
+  (dart-define overrides). Login button enabled out of the
+  box; demo mode still default/bypass. Sandbox login not
+  tested end-to-end (no user credentials) — config parse +
+  auth init path verified, 48/48 tests. Photos only, no APK.
+
 - **1.4.0** — Real Firebase Auth only (firebase_core +
   firebase_auth): French login screen (email/password, plain
   white), auth gate in live mode, demo-mode bypass, Bearer ID
@@ -22,12 +53,7 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
   the login gate — no refresh loop. Config via --dart-define
   FIREBASE_API_KEY / FIREBASE_APP_ID (project platto-11fee +
   sender 471845125693 defaulted, verified by Astra) or
-  android/app/google-services.json. BLOCKER: zero Android app
-  registrations in Firebase — com.directo.directo has no
-  appId/google-services.json yet; do NOT reuse the web app ID.
-  Youssef: Firebase console > platto-11fee > Add app > Android
-  > com.directo.directo > download google-services.json into
-  android/app/ (or pass its apiKey/appId as dart-defines).
+  android/app/google-services.json (registered 1.4.1).
   Backend also requires active users/{uid} membership + active
   parent account, else 401. OpenAPI re-verified vs
   docs/openapi.json @de40d6c (codex/tablet-openapi): 14/14 ops
@@ -128,6 +154,13 @@ In the app: Réglages → set the DirectoBack base URL, turn off Mode
 démo, save, then log in with the restaurant email/password
 (Firebase Auth — the only live auth path, no token paste). Orders poll every 5s with backoff;
 actions are optimistic with an offline retry queue.
+
+Sandbox (2026-12-26, Astra): base URL is the ngrok tunnel root with
+**no `/api` suffix**; the client automatically sends
+`ngrok-skip-browser-warning: 1` to ngrok hosts so responses stay
+JSON. Unauthenticated `GET /orders/list` returning JSON 401 is the
+expected reachability check. Sandbox credentials are never bundled,
+committed or logged; demo mode stays the default.
 
 Verified backend contract: Firebase Bearer auth, `GET /orders/list`,
 `POST /orders/:id/accept|reject|confirm|ready`, canonical statuses

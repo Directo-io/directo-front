@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "471845125693",
+    "project_id": "platto-11fee",
+    "storage_bucket": "platto-11fee.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:471845125693:android:75bbefc6d6055e9d82b454",
+        "android_client_info": {
+          "package_name": "com.directo.directo"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "471845125693-k39gcogtlh8mch1v26r5v3tpm0ju3id4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZ-uGjarMBzWN5YOVkUI6hVOXKfye6wDk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "471845125693-k39gcogtlh8mch1v26r5v3tpm0ju3id4.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

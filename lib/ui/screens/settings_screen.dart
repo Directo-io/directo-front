@@ -1117,7 +1117,8 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: 'URL du serveur DirectoBack',
-                    hintText: 'https://api.directo.example',
+                    hintText: 'https://rosy-cardiac-idealness.ngrok-free.dev',
+                    helperText: 'Sandbox par défaut (sans /api). Modifiable pour la production.',
                     prefixIcon: Icon(Icons.link, color: DirectoColors.faint),
                   ),
                   style: _fieldStyle,
@@ -1129,7 +1130,8 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   enableSuggestions: false,
                   decoration: const InputDecoration(
                     labelText: 'Identifiant du compte Directo (accountId)',
-                    hintText: 'Fourni par Directo — marques et magasins',
+                    hintText: 'Coller l\'accountId fourni par Directo',
+                    helperText: 'Requis en live pour marques/magasins. Sandbox: valeur accountId du fichier sandbox-owner fourni par Astra.',
                     prefixIcon: Icon(Icons.badge_outlined,
                         color: DirectoColors.faint),
                   ),
@@ -1335,7 +1337,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const SizedBox(height: 28),
                 Center(
                   child: Text(
-                    'Directo · Version 1.4.0'
+                    'Directo · Version 1.4.1'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: const TextStyle(
                       fontSize: 13,

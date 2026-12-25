@@ -109,7 +109,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 28),
-                if (firebaseReady.valueOrNull == false) ...<Widget>[
+                if (!auth.isConfigured && firebaseReady.valueOrNull == false) ...<Widget>[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -223,7 +223,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   height: 60,
                   child: FilledButton(
                     onPressed:
-                        (_busy || !auth.isReady) ? null : _signIn,
+                        (_busy || !auth.isConfigured) ? null : _signIn,
                     style: FilledButton.styleFrom(
                       backgroundColor: DirectoColors.terracotta,
                       shape: RoundedRectangleBorder(

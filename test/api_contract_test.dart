@@ -34,6 +34,31 @@ void main() {
     expect(requests.single.headers['Authorization'], 'Bearer tok');
   });
 
+  test('ngrok sandbox tunnel gets skip-browser-warning header', () async {
+    requests.clear();
+    final api = DirectoApiClient(
+      baseUrl: 'https://example.ngrok-free.dev',
+      tokenProvider: () async => 'tok',
+      client: MockClient((request) async {
+        requests.add(request);
+        return http.Response('[]', 200,
+            headers: {'content-type': 'application/json'});
+      }),
+    );
+    await api.fetchOrders(limit: 1);
+    expect(requests.single.url.path, '/orders/list');
+    expect(requests.single.headers['ngrok-skip-browser-warning'], '1');
+  });
+
+  test('non-ngrok host sends no ngrok header', () async {
+    final api = clientWith({
+      'GET /orders/list': <Object>[],
+    });
+    await api.fetchOrders(limit: 1);
+    expect(requests.single.headers.containsKey('ngrok-skip-browser-warning'),
+        isFalse);
+  });
+
   test('prep stage emballage uses verified enum', () async {
     final api = clientWith({'POST /orders/o1/prep-stage': {'success': true}});
     await api.setPrepStage('o1', PrepStage.emballage);

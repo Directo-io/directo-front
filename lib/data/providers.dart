@@ -33,7 +33,7 @@ export 'printer_service.dart' show PrinterKind, PrinterKindX;
 /// Everything configurable on the tablet. Immutable; use [copyWith].
 class AppSettings {
   const AppSettings({
-    this.baseUrl = 'http://localhost:4100',
+    this.baseUrl = 'https://rosy-cardiac-idealness.ngrok-free.dev',
     this.accountId = '',
     this.restaurantName = 'Tacos & Co — Lyon 7e',
     this.demoMode = true,
@@ -58,7 +58,7 @@ class AppSettings {
     this.supplierCutoff = '16:00',
   });
 
-  /// DirectoBack base URL, e.g. http://localhost:4100.
+  /// DirectoBack base URL. Default = sandbox ngrok tunnel root (no /api), editable in Réglages for production.
   final String baseUrl;
 
   /// DirectoBack account id (owner brands/stores routes).

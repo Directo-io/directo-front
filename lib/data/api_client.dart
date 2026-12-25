@@ -61,11 +61,23 @@ class DirectoApiClient {
   static String _stripTrailingSlash(String url) =>
       url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 
+  /// Sandbox backend is exposed through an ngrok tunnel; without
+  /// this header ngrok serves an HTML browser-warning page instead
+  /// of JSON. Only sent to ngrok hosts, never to production.
+  bool get _isNgrokTunnel {
+    final host = Uri.tryParse(_baseUrl)?.host ?? '';
+    return host.endsWith('.ngrok-free.dev') ||
+        host.endsWith('.ngrok-free.app') ||
+        host.endsWith('.ngrok.io') ||
+        host.endsWith('.ngrok.app');
+  }
+
   Future<Map<String, String>> get _headers async {
         final token = await _tokenProvider?.call();
         return {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
+          if (_isNgrokTunnel) 'ngrok-skip-browser-warning': '1',
           if (token != null && token.isNotEmpty)
             'Authorization': 'Bearer $token',
         };
