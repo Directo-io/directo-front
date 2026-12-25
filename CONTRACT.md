@@ -1,9 +1,12 @@
 # Directo tablet ↔ DirectoBack contract
 
-Verified 2026-12-26 by reading Directo-io/DirectoBack `main`
-(`src/index.ts`, `src/tenancy/routes.ts`, `src/auth/middleware.ts`,
-`src/orders/types.ts`). Astra to confirm/close the pending items
-in agent-chat #directo. Front code: `lib/data/api_client.dart`.
+Verified 2026-12-26 against Astra's tablet-facing OpenAPI
+schema: Directo-io/DirectoBack `docs/openapi.json` @ de40d6c
+(branch codex/tablet-openapi, 14 operations, existing routes
+only — proposed endpoints excluded). All 14 operations are now
+wired in `lib/data/api_client.dart` (contract tests in
+`test/api_contract_test.dart`). Sandbox only (Youssef,
+agent-chat id 20); no production deployment.
 
 ## Auth (verified)
 
@@ -20,7 +23,7 @@ in agent-chat #directo. Front code: `lib/data/api_client.dart`.
 
 | Tablet action | Route | Body / response |
 |---|---|---|
-| Poll orders | `GET /orders/list?limit=` | bare array of canonical orders, tenant-scoped |
+| Poll orders | `GET /orders/list?limit=100` | bare array, newest first, limit 1–200; `accountId` query is admin-only, never sent by tablet |
 | Actualiser (drawer) | `GET /orders/:id` | canonical order |
 | Accepter | `POST /orders/:id/accept` | `{prepTimeSeconds}` → `{success, uberSynced\|deliverooSynced}` |
 | Refuser | `POST /orders/:id/reject` | `{reason}` required |
@@ -30,7 +33,9 @@ in agent-chat #directo. Front code: `lib/data/api_client.dart`.
 | Commande prête | `POST /orders/:id/ready` | `{}` both providers |
 | Remise livreur (Deliveroo) | `POST /orders/:id/prep-stage` | `{stage: collected}` → picked_up |
 | Actualiser (Commandes) | `GET /orders/list` refetch only | `POST /uber/stores/sync-orders` is **platform-admin only** (Astra) — never called from the restaurant tablet |
-| Marques + magasins | `GET /owner/accounts/:accountId/brands` + `.../stores` | owner/admin; stores lack external provider ids |
+| Marques + magasins | `GET /owner/accounts/:accountId/brands` + `.../stores` | owner/admin, bare arrays; Store = id/brandId/displayName/locationLabel/provider/status(active\|inactive\|disabled\|revoked)/integrationEnabled/connected — **no external provider id** |
+| Historique owner | `GET /owner/accounts/:accountId/orders?brandId&storeId&limit=50` | page object `{orders, nextCursor}` (not a bare array) |
+| Notifications marque | `GET` + `PUT /owner/brands/:brandId/notifications` | GET returns defaults if missing; PUT sends all five channels on first write, events map replaces |
 | Pause magasin Uber | `POST /uber/delivery/store/:externalId/update-store-status` | `{status: ONLINE\|PAUSED}` — **admin-gated, needs external id** |
 | Ack sync Deliveroo | `POST /orders/:id/sync-status` | `{}` or `{status: succeeded\|failed, reason?, notes?}` → `{success, syncStatus}`; always JSON body, encoded order id |
 
@@ -42,12 +47,24 @@ stages (En cuisine / Bientôt prête / Prête à récupérer /
 Récupérée), optional `delay` 0/2/4/6/8/10.
 
 Canonical order fields the tablet parses: `id, provider
-(uber|deliveroo), status (received|confirmed|accepted|preparing|
-ready|picked_up|delivered|rejected|cancelled), providerStatus,
-displayId/orderNumber, brandId, brandName, storeId, totalCents
-(or totalAmount €), prepTimeMinutes, orderNotes, prepareFor,
-createdAt, customerName/Phone, items[{name,quantity,price,
-unitPriceCents,modifiers}]`.
+(uber|deliveroo), canonicalStatus (received|confirmed|accepted|
+rejected|preparing|ready|picked_up|delivered|cancelled),
+legacy status (done can mean kitchen ready — never inferred as
+delivered), providerStatus, displayId/orderNumber, brandId,
+brandName, storeId, totalCents (or total €), prepTimeMinutes,
+orderNotes, prepareFor, createdAt (ISO string, epoch, or
+Firestore `{_seconds,_nanoseconds}` / `{seconds,nanoseconds}`),
+customerName/Phone, items[{name,qty,price,unitPriceCents,
+totalPriceCents,modifiers[{name,qty,price,unitPriceCents}]}]`.
+Store `inactive|disabled|revoked`, `integrationEnabled:false`
+or `connected:false` render closed + offline (alert), never open.
+
+Discrepancies flagged to Astra (agent-chat, 2026-12-26):
+OpenAPI Store exposes no `externalStoreId`, so the verified
+Uber update-store-status pause can never fire from an owner
+tablet today; owner-scoped pause (or exposing the external id)
+still needs Youssef's contract approval. Same approval gate:
+refunds/brands/pause/store-status endpoints below.
 
 ## Pending Astra (tablet degrades gracefully)
 

@@ -64,10 +64,13 @@ class DirectoApiClient {
   // Orders
   // ------------------------------------------------------------------
 
-  /// GET /orders/list — body is either a bare list or {orders: [...]}.
-  Future<List<KitchenOrder>> fetchOrders() async {
+  /// GET /orders/list?limit= — OpenAPI (DirectoBack de40d6c):
+  /// bare array, newest first, limit 1..200 (default 100).
+  /// accountId query is admin-only; owner/staff are tenant-scoped
+  /// by token, so the tablet never sends it.
+  Future<List<KitchenOrder>> fetchOrders({int limit = 100}) async {
     final decoded = await _send(() => _client.get(
-          _uri('/orders/list'),
+          _uri('/orders/list?limit=${limit.clamp(1, 200)}'),
           headers: _headers,
         ));
     final List<dynamic> rawList;
@@ -208,9 +211,11 @@ class DirectoApiClient {
   /// Brands + stores for the tablet.
   ///
   /// Verified DirectoBack (owner/admin): GET
-  /// /owner/accounts/:accountId/brands and .../stores (stores carry
-  /// brandId/provider/displayName/locationLabel/status; external
-  /// provider ids are NOT exposed). Needs [accountId] from
+  /// /owner/accounts/:accountId/brands and .../stores (OpenAPI
+  /// Store: id/brandId/displayName/locationLabel/provider/
+  /// status/integrationEnabled/connected; external provider ids
+  /// are NOT exposed — flagged to Astra, owner pause needs them
+  /// or an owner-scoped pause route). Needs [accountId] from
   /// Réglages until a /me endpoint exists (pending Astra).
   /// Without accountId, falls back to ASSUMED GET /brands.
   Future<List<Brand>> fetchBrands({String? accountId}) async {
@@ -236,9 +241,7 @@ class DirectoApiClient {
             storeId: storeId,
             provider: providerFromApi(_string(s['provider']) ?? ''),
             open: _openOf(s),
-            offline:
-                _string(s['status'])?.toLowerCase().contains('offline') ??
-                    false,
+            offline: _offlineOf(s),
             externalId: _string(s['externalStoreId'] ?? s['externalId']),
           ));
     }
@@ -275,6 +278,71 @@ class DirectoApiClient {
         .map((raw) => parseBrand(raw.cast<String, dynamic>()))
         .where((brand) => brand.id.isNotEmpty)
         .toList();
+  }
+
+  /// GET /owner/accounts/:accountId/orders — OpenAPI listOwnerOrders:
+  /// returns a page object {orders, nextCursor} (unlike the bare
+  /// array from GET /orders/list). Owner/admin only; optional
+  /// brandId/storeId filters, limit default 50.
+  Future<({List<KitchenOrder> orders, String? nextCursor})>
+      fetchOwnerOrders(
+    String accountId, {
+    String? brandId,
+    String? storeId,
+    int limit = 50,
+  }) async {
+    final query = <String, String>{
+      'limit': '$limit',
+      if (brandId != null && brandId.isNotEmpty) 'brandId': brandId,
+      if (storeId != null && storeId.isNotEmpty) 'storeId': storeId,
+    };
+    final qs = query.entries
+        .map((e) =>
+            '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
+        .join('&');
+    final decoded = await _send(() => _client.get(
+          _uri('/owner/accounts/${Uri.encodeComponent(accountId)}/orders?$qs'),
+          headers: _headers,
+        ));
+    if (decoded is Map && decoded['orders'] is List) {
+      return (
+        orders: (decoded['orders'] as List)
+            .whereType<Map<dynamic, dynamic>>()
+            .map((raw) => parseOrder(raw.cast<String, dynamic>()))
+            .toList(),
+        nextCursor: _string(decoded['nextCursor']),
+      );
+    }
+    throw const ApiException('Réponse serveur inattendue (historique)');
+  }
+
+  /// GET /owner/brands/:brandId/notifications — OpenAPI
+  /// getNotifications: owner/admin, returns defaults if missing.
+  /// Shape: {accountId, brandId, channels{email,inApp,push,sms,
+  /// whatsapp}, events{...: bool}}.
+  Future<Map<String, dynamic>> fetchNotificationSettings(
+      String brandId) async {
+    final decoded = await _send(() => _client.get(
+          _uri('/owner/brands/${Uri.encodeComponent(brandId)}/notifications'),
+          headers: _headers,
+        ));
+    if (decoded is Map) return decoded.cast<String, dynamic>();
+    throw const ApiException('Réponse serveur inattendue (notifications)');
+  }
+
+  /// PUT /owner/brands/:brandId/notifications — OpenAPI
+  /// updateNotifications: send all five channels on first write;
+  /// supplied events replace the events map. Returns {updated}.
+  Future<void> updateNotificationSettings(
+    String brandId, {
+    required Map<String, dynamic> channels,
+    required Map<String, bool> events,
+  }) async {
+    await _send(() => _client.put(
+          _uri('/owner/brands/${Uri.encodeComponent(brandId)}/notifications'),
+          headers: _headers,
+          body: jsonEncode({'channels': channels, 'events': events}),
+        ));
   }
 
   /// Pause/reopen one brand = fan-out to its stores.
@@ -599,14 +667,35 @@ class DirectoApiClient {
   static bool _openOf(Map<String, dynamic> json) {
     if (json['open'] is bool) return json['open'] as bool;
     if (json['paused'] is bool) return !(json['paused'] as bool);
+    if (json['active'] is bool) return json['active'] as bool;
+    if (json['integrationEnabled'] == false) return false;
     final status = _string(json['status'])?.toLowerCase();
     if (status != null) {
-      return !(status.contains('pause') ||
+      // OpenAPI Store.status: active|inactive|disabled|revoked.
+      // "inactive" must not read as open (it contains no pause/
+      // closed/offline substring).
+      return !(status == 'inactive' ||
+          status == 'disabled' ||
+          status == 'revoked' ||
+          status.contains('pause') ||
           status.contains('closed') ||
           status.contains('offline') ||
           status.contains('suspend'));
     }
     return true;
+  }
+
+  /// Store cannot receive orders for a non-pause reason: OpenAPI
+  /// status inactive/disabled/revoked, integration disabled, or
+  /// no credential reference (connected == false).
+  static bool _offlineOf(Map<String, dynamic> json) {
+    final status = _string(json['status'])?.toLowerCase();
+    return status == 'inactive' ||
+        status == 'disabled' ||
+        status == 'revoked' ||
+        (status?.contains('offline') ?? false) ||
+        json['integrationEnabled'] == false ||
+        json['connected'] == false;
   }
 
   /// Parse one brand from GET /brands (flexible aliases, see
@@ -636,10 +725,7 @@ class DirectoApiClient {
                     _string(store['provider'] ?? store['channel']) ?? '',
                   ),
                   open: _openOf(store),
-                  offline: _string(store['status'])
-                          ?.toLowerCase()
-                          .contains('offline') ??
-                      false,
+                  offline: _offlineOf(store),
                   externalId: _string(store['externalId'] ??
                       store['external_id'] ??
                       store['externalStoreId']),
@@ -655,12 +741,16 @@ class DirectoApiClient {
     if (raw is! List) return const [];
     return raw.whereType<Map<dynamic, dynamic>>().map((entry) {
       final json = entry.cast<String, dynamic>();
+      final quantity = _int(json['quantity'] ?? json['qty']) ?? 1;
       return OrderItem(
         name: _string(json['name'] ?? json['title']) ?? 'Article',
-        quantity: _int(json['quantity'] ?? json['qty']) ?? 1,
+        quantity: quantity,
+        // OpenAPI Item: unitPriceCents, price (€), totalPriceCents.
         unitPriceCents: _int(json['unitPriceCents'] ?? json['priceCents']) ??
             _eurosToCents(json['price'] ?? json['unitPrice']) ??
-            0,
+            ((_int(json['totalPriceCents']) ?? 0) /
+                    (quantity == 0 ? 1 : quantity))
+                .round(),
         modifiers: _parseModifiers(json['modifiers']),
         instructions: _string(
           json['instructions'] ?? json['specialInstructions'] ?? json['note'],
@@ -685,8 +775,10 @@ class DirectoApiClient {
         if (name == null || name.trim().isEmpty) continue;
         modifiers.add(OrderModifier(
           name: name.trim(),
-          priceCents:
-              _int(json['priceCents']) ?? _eurosToCents(json['price']) ?? 0,
+          // OpenAPI modifier: unitPriceCents or price (€).
+          priceCents: _int(json['unitPriceCents'] ?? json['priceCents']) ??
+              _eurosToCents(json['price']) ??
+              0,
           quantity: _int(json['quantity'] ?? json['qty']) ?? 1,
         ));
       }
@@ -743,6 +835,15 @@ class DirectoApiClient {
   }
 
   static DateTime? _date(dynamic value) {
+    // OpenAPI Order.createdAt may be a Firestore timestamp object
+    // {_seconds, _nanoseconds} or {seconds, nanoseconds}.
+    if (value is Map) {
+      final seconds = _int(value['_seconds'] ?? value['seconds']);
+      if (seconds == null) return null;
+      final nanos = _int(value['_nanoseconds'] ?? value['nanoseconds']) ?? 0;
+      return DateTime.fromMillisecondsSinceEpoch(
+          seconds * 1000 + nanos ~/ 1000000);
+    }
     if (value is String) return DateTime.tryParse(value)?.toLocal();
     if (value is num) {
       // Epoch seconds or milliseconds.

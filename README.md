@@ -12,6 +12,19 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **1.3.4** — Wired to Astra's OpenAPI schema (DirectoBack
+  docs/openapi.json @ de40d6c, 14/14 operations): orders poll
+  sends limit=100, owner orders page {orders,nextCursor} +
+  brand notifications GET/PUT added to the client, Firestore
+  timestamp createdAt ({_seconds,_nanoseconds}) parsed, store
+  status inactive/disabled/revoked + integrationEnabled/
+  connected render closed/offline (was: inactive read as open),
+  item totalPriceCents + modifier unitPriceCents parsed.
+  Flagged to Astra: OpenAPI Store has no externalStoreId, so
+  owner-tablet Uber pause cannot fire until owner-scoped pause
+  lands (Youssef approval). Sandbox only. Screenshots-only
+  iteration, no APK.
+
 - **1.3.3** — Wired to the verified DirectoBack contract
   (see CONTRACT.md): accept sends {prepTimeSeconds} (prepMinutes
   was ignored), Deliveroo prep-stage enum fixed

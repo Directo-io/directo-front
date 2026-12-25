@@ -139,4 +139,119 @@ void main() {
     expect(order.note, 'Sans oignon');
     expect(order.prepStage, PrepStage.emballage);
   });
+
+  test('fetchOrders sends OpenAPI limit, bare array parses', () async {
+    final api = clientWith({
+      'GET /orders/list': [
+        {'id': 'o1', 'provider': 'uber', 'items': []}
+      ]
+    });
+    final orders = await api.fetchOrders();
+    expect(orders.single.id, 'o1');
+    expect(requests.single.url.query, 'limit=100');
+  });
+
+  test('Firestore timestamp createdAt parses (OpenAPI oneOf)', () {
+    final order = DirectoApiClient.parseOrder({
+      'id': 'o10',
+      'provider': 'uber',
+      'createdAt': {'_seconds': 1766792700, '_nanoseconds': 500000000},
+      'items': [],
+    });
+    expect(order.receivedAt.millisecondsSinceEpoch, 1766792700500);
+    final order2 = DirectoApiClient.parseOrder({
+      'id': 'o11',
+      'provider': 'uber',
+      'createdAt': {'seconds': 1766792700, 'nanoseconds': 0},
+      'items': [],
+    });
+    expect(order2.receivedAt.millisecondsSinceEpoch, 1766792700000);
+  });
+
+  test('OpenAPI item/modifier cents fields parse', () {
+    final order = DirectoApiClient.parseOrder({
+      'id': 'o12',
+      'provider': 'deliveroo',
+      'items': [
+        {
+          'name': 'Pizza',
+          'qty': 2,
+          'totalPriceCents': 2400,
+          'modifiers': [
+            {'name': 'Extra fromage', 'qty': 1, 'unitPriceCents': 150}
+          ],
+        }
+      ],
+    });
+    expect(order.items.single.quantity, 2);
+    expect(order.items.single.unitPriceCents, 1200);
+    expect(order.items.single.modifiers.single.priceCents, 150);
+  });
+
+  test('inactive/disabled stores are closed + offline (OpenAPI enum)',
+      () async {
+    final api = clientWith({
+      'GET /owner/accounts/acc1/brands': [
+        {'id': 'b1', 'name': 'Woodi', 'active': true}
+      ],
+      'GET /owner/accounts/acc1/stores': [
+        {
+          'id': 's1',
+          'brandId': 'b1',
+          'provider': 'uber',
+          'displayName': 'Woodi Uber',
+          'status': 'inactive',
+          'integrationEnabled': true,
+          'connected': false,
+        },
+        {
+          'id': 's2',
+          'brandId': 'b1',
+          'provider': 'deliveroo',
+          'displayName': 'Woodi Deliveroo',
+          'status': 'active',
+          'integrationEnabled': true,
+          'connected': true,
+        },
+      ],
+    });
+    final brands = await api.fetchBrands(accountId: 'acc1');
+    expect(brands.single.stores.first.open, isFalse);
+    expect(brands.single.stores.first.offline, isTrue);
+    expect(brands.single.stores.last.open, isTrue);
+    expect(brands.single.stores.last.offline, isFalse);
+  });
+
+  test('owner orders page + notifications wired (OpenAPI)', () async {
+    final api = clientWith({
+      'GET /owner/accounts/acc1/orders': {
+        'orders': [
+          {'id': 'o1', 'provider': 'uber', 'items': []}
+        ],
+        'nextCursor': 'cur2',
+      },
+      'GET /owner/brands/b1/notifications': {
+        'accountId': 'acc1',
+        'brandId': 'b1',
+        'channels': {
+          'inApp': {'enabled': true, 'sound': true}
+        },
+        'events': {'newOrder': true},
+      },
+      'PUT /owner/brands/b1/notifications': {'updated': true},
+    });
+    final page = await api.fetchOwnerOrders('acc1', brandId: 'b1');
+    expect(page.orders.single.id, 'o1');
+    expect(page.nextCursor, 'cur2');
+    expect(requests.first.url.query, contains('brandId=b1'));
+    final settings = await api.fetchNotificationSettings('b1');
+    expect(settings['brandId'], 'b1');
+    await api.updateNotificationSettings('b1',
+        channels: {
+          'inApp': {'enabled': true, 'sound': false}
+        },
+        events: {'newOrder': true});
+    expect(requests.last.method, 'PUT');
+    expect(jsonDecode(requests.last.body)['events'], {'newOrder': true});
+  });
 }
