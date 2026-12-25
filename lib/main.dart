@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'core/theme.dart';
 import 'data/providers.dart';
 import 'ui/screens/app_shell.dart';
+import 'ui/screens/login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,7 +68,29 @@ class DirectoApp extends ConsumerWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: const AppShell(),
+      home: const AuthGate(),
+    );
+  }
+}
+
+/// Live mode requires a signed-in Firebase user; demo mode
+/// bypasses auth entirely. No manual token path exists.
+class AuthGate extends ConsumerWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final demoMode =
+        ref.watch(settingsProvider.select((s) => s.demoMode));
+    if (demoMode) return const AppShell();
+    final authState = ref.watch(authStateProvider);
+    return authState.when(
+      data: (user) => user == null ? const LoginScreen() : const AppShell(),
+      loading: () => const Scaffold(
+        backgroundColor: Colors.white,
+        body: Center(child: CircularProgressIndicator()),
+      ),
+      error: (_, __) => const LoginScreen(),
     );
   }
 }

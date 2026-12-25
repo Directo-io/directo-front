@@ -498,7 +498,7 @@ class _ErrorState extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '$message\nVérifiez l\'URL et le jeton dans Paramètres, '
+              '$message\nVérifiez l\'URL dans Paramètres et votre connexion, '
               'puis réessayez.',
               textAlign: TextAlign.center,
               style: const TextStyle(

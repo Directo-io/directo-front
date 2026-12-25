@@ -162,8 +162,8 @@ class _AvatarMenu extends ConsumerWidget {
                 builder: (context) => AlertDialog(
                   title: const Text('Se déconnecter ?'),
                   content: const Text(
-                    'La tablette repassera en mode démo. '
-                    'Vous pourrez vous reconnecter dans Paramètres.',
+                    'Vous devrez vous reconnecter avec '
+                    'l\'e-mail et le mot de passe du restaurant.',
                   ),
                   actions: <Widget>[
                     TextButton(
@@ -171,11 +171,9 @@ class _AvatarMenu extends ConsumerWidget {
                       child: const Text('Annuler'),
                     ),
                     FilledButton(
-                      onPressed: () {
+                      onPressed: () async {
                         Navigator.of(context).pop();
-                        ref
-                            .read(settingsProvider.notifier)
-                            .save(demoMode: true, clearToken: true);
+                        await ref.read(authServiceProvider).signOut();
                       },
                       child: const Text('Se déconnecter'),
                     ),
@@ -219,7 +217,7 @@ class _AvatarMenu extends ConsumerWidget {
         const PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 1.3.3',
+            'Directo · Version 1.4.0',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,

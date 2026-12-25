@@ -5,12 +5,35 @@ designed for kitchen staff during a Friday rush. RusHour-simple plain-white
 UI: minimal top bar (PAUSE brand modal + avatar menu), bottom nav
 (Commandes / Produits / Historique), one clean row per order, right-side
 order drawer, multi-brand pause, printer autoscan (Wi-Fi + Bluetooth).
-French UI. Demo mode on by default; go live in Paramètres (URL + token,
-demo off).
+French UI. Demo mode on by default; go live = demo off + Firebase
+email/password login (real auth only, no manual token).
 
 Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
+
+- **1.4.0** — Real Firebase Auth only (firebase_core +
+  firebase_auth): French login screen (email/password, plain
+  white), auth gate in live mode, demo-mode bypass, Bearer ID
+  token per request via getIdToken (auto-refresh), sign-out in
+  avatar menu, orders cleared on account/mode switch. Manual
+  token paste REMOVED entirely (field, settings, storage wiped).
+  401 (revoked token / missing active membership) signs out to
+  the login gate — no refresh loop. Config via --dart-define
+  FIREBASE_API_KEY / FIREBASE_APP_ID (project platto-11fee +
+  sender 471845125693 defaulted, verified by Astra) or
+  android/app/google-services.json. BLOCKER: zero Android app
+  registrations in Firebase — com.directo.directo has no
+  appId/google-services.json yet; do NOT reuse the web app ID.
+  Youssef: Firebase console > platto-11fee > Add app > Android
+  > com.directo.directo > download google-services.json into
+  android/app/ (or pass its apiKey/appId as dart-defines).
+  Backend also requires active users/{uid} membership + active
+  parent account, else 401. OpenAPI re-verified vs
+  docs/openapi.json @de40d6c (codex/tablet-openapi): 14/14 ops
+  wired; assumed endpoints (pause/86/refunds/dispute/review/
+  picked-up) absent from schema, gated fallback, disputes gated.
+  Screenshot 11-login.png. Photos only, no APK.
 
 - **1.3.4** — Wired to Astra's OpenAPI schema (DirectoBack
   docs/openapi.json @ de40d6c, 14/14 operations): orders poll
@@ -101,8 +124,9 @@ Install on tablet: `flutter install` or copy the APK and sideload.
 
 ## Connect to DirectoBack
 
-In the app: Réglages → set the DirectoBack base URL and paste a Firebase
-ID token, turn off Mode démo, save. Orders poll every 5s with backoff;
+In the app: Réglages → set the DirectoBack base URL, turn off Mode
+démo, save, then log in with the restaurant email/password
+(Firebase Auth — the only live auth path, no token paste). Orders poll every 5s with backoff;
 actions are optimistic with an offline retry queue.
 
 Verified backend contract: Firebase Bearer auth, `GET /orders/list`,
@@ -122,7 +146,8 @@ show the app without a backend.
 
 ## Limits
 
-Token is pasted manually until a login flow exists. Release build uses
+Live login needs the Android Firebase app registration (see
+Firebase Auth checklist). Release build uses
 debug signing — set up a keystore before distributing.
 
 ## Go live (demo → production)
@@ -131,9 +156,9 @@ The app ships production-ready with demo mode ON by default
 (clearly badged DÉMO, seeded orders, no login wall). When the
 backend is ready:
 
-1. Réglages → enter the DirectoBack URL and Firebase ID token.
-2. Turn OFF "Mode démo".
-3. Tap "Enregistrer les réglages".
+1. Réglages → enter the DirectoBack URL.
+2. Turn OFF "Mode démo", tap "Enregistrer les réglages".
+3. Log in (email/password) on the login screen.
 
 No restart needed: demo data is cleared immediately, the DÉMO
 badge disappears, and the tablet starts polling live orders
@@ -240,3 +265,20 @@ Assumed (tablet degrades gracefully until they exist):
   (happy -> Google review request, unhappy -> owner alert)
 - Payouts: tablet estimates fees (Uber 30%, Deliveroo 25%) until
   a real `GET /payouts` exists.
+
+## Firebase Auth (go-live checklist)
+
+1. Firebase console, project **platto-11fee** (email/password
+   provider already enabled, messagingSenderId 471845125693).
+2. Add Android app, package **com.directo.directo** (none
+   registered yet — web app ID must not be reused).
+3. Download `google-services.json` -> `android/app/`
+   (gitignored/never commit real config if policy requires;
+   the app also accepts `--dart-define=FIREBASE_API_KEY=...`
+   `--dart-define=FIREBASE_APP_ID=1:471845125693:android:...`).
+4. Create the restaurant user (email/password) and, backend
+   side, an active `users/{uid}` membership + active parent
+   account — otherwise DirectoBack returns 401 and the tablet
+   signs back out to login.
+5. Tablet: Paramètres > demo off > login screen appears.
+   Demo bypass remains available from the login screen.

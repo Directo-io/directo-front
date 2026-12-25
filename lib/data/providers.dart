@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Provider;
 import 'package:riverpod/riverpod.dart' as rp show Provider;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,7 @@ import '../domain/refund.dart';
 import 'alert_service.dart';
 import 'background_service.dart';
 import 'api_client.dart';
+import 'auth_service.dart';
 import 'demo_generator.dart';
 import 'printer_service.dart';
 
@@ -32,7 +34,6 @@ export 'printer_service.dart' show PrinterKind, PrinterKindX;
 class AppSettings {
   const AppSettings({
     this.baseUrl = 'http://localhost:4100',
-    this.token,
     this.accountId = '',
     this.restaurantName = 'Tacos & Co — Lyon 7e',
     this.demoMode = true,
@@ -59,9 +60,6 @@ class AppSettings {
 
   /// DirectoBack base URL, e.g. http://localhost:4100.
   final String baseUrl;
-
-  /// Firebase ID token for the backend, when configured.
-  final String? token;
 
   /// DirectoBack account id (owner brands/stores routes).
   /// Empty until a /me endpoint exists (pending Astra).
@@ -149,9 +147,7 @@ class AppSettings {
 
   AppSettings copyWith({
     String? baseUrl,
-    String? token,
     String? accountId,
-    bool clearToken = false,
     String? restaurantName,
     bool? demoMode,
     bool? soundOn,
@@ -176,7 +172,6 @@ class AppSettings {
   }) {
     return AppSettings(
       baseUrl: baseUrl ?? this.baseUrl,
-      token: clearToken ? null : (token ?? this.token),
       accountId: accountId ?? this.accountId,
       restaurantName: restaurantName ?? this.restaurantName,
       demoMode: demoMode ?? this.demoMode,
@@ -222,7 +217,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       if (!mounted || _dirty) return;
       state = AppSettings(
         baseUrl: prefs.getString('${_prefix}baseUrl') ?? state.baseUrl,
-        token: prefs.getString('${_prefix}token'),
         accountId: prefs.getString('${_prefix}accountId') ?? '',
         restaurantName:
             prefs.getString('${_prefix}restaurantName') ?? state.restaurantName,
@@ -270,10 +264,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       await Future.wait([
         prefs.setString('${_prefix}baseUrl', s.baseUrl),
         prefs.setString('${_prefix}accountId', s.accountId),
-        if (s.token == null)
-          prefs.remove('${_prefix}token')
-        else
-          prefs.setString('${_prefix}token', s.token!),
+        // Legacy manual token: wiped, Firebase Auth only.
+        prefs.remove('${_prefix}token'),
         prefs.setString('${_prefix}restaurantName', s.restaurantName),
         prefs.setBool('${_prefix}demoMode', s.demoMode),
         prefs.setBool('${_prefix}soundOn', s.soundOn),
@@ -310,13 +302,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     unawaited(_persist());
   }
 
-  /// Save the settings-screen fields. Only provided values change;
-  /// pass [clearToken] to wipe the stored token.
+  /// Save the settings-screen fields. Only provided values change.
   Future<void> save({
     String? baseUrl,
-    String? token,
     String? accountId,
-    bool clearToken = false,
     String? restaurantName,
     bool? demoMode,
     bool? soundOn,
@@ -328,9 +317,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   }) async {
     _update(state.copyWith(
       baseUrl: baseUrl,
-      token: token,
       accountId: accountId,
-      clearToken: clearToken,
       restaurantName: restaurantName,
       demoMode: demoMode,
       soundOn: soundOn,
@@ -430,11 +417,33 @@ final settingsProvider = StateNotifierProvider<SettingsNotifier, AppSettings>(
   (ref) => SettingsNotifier(ref),
 );
 
-/// API client rebuilt whenever the server URL or token changes.
+/// Firebase Auth (only live auth path; demo bypasses it).
+final authServiceProvider = rp.Provider<AuthService>((ref) => AuthService());
+
+/// True once Firebase initialised (dart-define config or
+/// google-services.json). False = login disabled, demo only.
+final firebaseReadyProvider = FutureProvider<bool>(
+  (ref) => ref.watch(authServiceProvider).init(),
+);
+
+/// Signed-in Firebase user, or null. Drives the auth gate.
+final authStateProvider = StreamProvider<User?>((ref) async* {
+  final auth = ref.watch(authServiceProvider);
+  await auth.init();
+  yield* auth.authStateChanges();
+});
+
+/// API client rebuilt when the server URL changes. Bearer token
+/// comes fresh from Firebase Auth on every request (getIdToken
+/// auto-refreshes); no manual token anywhere.
 final apiClientProvider = rp.Provider<DirectoApiClient>((ref) {
   final baseUrl = ref.watch(settingsProvider.select((s) => s.baseUrl));
-  final token = ref.watch(settingsProvider.select((s) => s.token));
-  return DirectoApiClient(baseUrl: baseUrl, token: token);
+  final auth = ref.watch(authServiceProvider);
+  return DirectoApiClient(
+    baseUrl: baseUrl,
+    tokenProvider: () => auth.idToken(),
+    onUnauthorized: auth.signOut,
+  );
 });
 
 final alertServiceProvider = rp.Provider<AlertService>((ref) {
@@ -637,6 +646,22 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       const Duration(seconds: 30),
       (_) => _watchdogTick(),
     );
+
+    // Account switch: never show the previous restaurant's orders.
+    String? lastUid = _ref.read(authServiceProvider).currentUser?.uid;
+    _ref.listen(authStateProvider, (previous, next) {
+      final uid = next.valueOrNull?.uid;
+      if (!mounted || uid == lastUid) return;
+      lastUid = uid;
+      _queue.clear();
+      _knownIds = null;
+      if (_demoMode) {
+        _startDemo();
+      } else {
+        state = const OrdersState(demoMode: false);
+        if (uid != null) _startPolling();
+      }
+    });
 
     _ref.listen<AppSettings>(settingsProvider, (previous, next) {
       if (!mounted || previous == null) return;

@@ -15,7 +15,7 @@ void main() {
     requests.clear();
     return DirectoApiClient(
       baseUrl: 'https://api.example',
-      token: 'tok',
+      tokenProvider: () async => 'tok',
       client: MockClient((request) async {
         requests.add(request);
         final key = '${request.method} ${request.url.path}';

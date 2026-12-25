@@ -36,14 +36,23 @@ class ApiException implements Exception {
 class DirectoApiClient {
   DirectoApiClient({
     required String baseUrl,
-    String? token,
+    Future<String?> Function()? tokenProvider,
+    Future<void> Function()? onUnauthorized,
     http.Client? client,
   })  : _baseUrl = _stripTrailingSlash(baseUrl.trim()),
-        _token = (token == null || token.trim().isEmpty) ? null : token.trim(),
+        _tokenProvider = tokenProvider,
+        _onUnauthorized = onUnauthorized,
         _client = client ?? http.Client();
 
   final String _baseUrl;
-  final String? _token;
+
+  /// Supplies a fresh Firebase ID token per request (auto-refresh
+  /// via FirebaseAuth getIdToken). Null = unauthenticated.
+  final Future<String?> Function()? _tokenProvider;
+
+  /// Called once per 401 (revoked token / missing membership).
+  /// Wired to Firebase sign-out: no refresh/retry loop.
+  final Future<void> Function()? _onUnauthorized;
   final http.Client _client;
 
   /// Every request is capped: a hung socket must not stall polling.
@@ -52,11 +61,15 @@ class DirectoApiClient {
   static String _stripTrailingSlash(String url) =>
       url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 
-  Map<String, String> get _headers => {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        if (_token != null) 'Authorization': 'Bearer $_token',
-      };
+  Future<Map<String, String>> get _headers async {
+        final token = await _tokenProvider?.call();
+        return {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+        };
+      }
 
   Uri _uri(String path) => Uri.parse('$_baseUrl$path');
 
@@ -69,9 +82,9 @@ class DirectoApiClient {
   /// accountId query is admin-only; owner/staff are tenant-scoped
   /// by token, so the tablet never sends it.
   Future<List<KitchenOrder>> fetchOrders({int limit = 100}) async {
-    final decoded = await _send(() => _client.get(
+    final decoded = await _send((headers) => _client.get(
           _uri('/orders/list?limit=${limit.clamp(1, 200)}'),
-          headers: _headers,
+          headers: headers,
         ));
     final List<dynamic> rawList;
     if (decoded is List) {
@@ -91,18 +104,18 @@ class DirectoApiClient {
   /// POST /orders/:id/accept — verified body {prepTimeSeconds}
   /// (DirectoBack schema; prepMinutes was silently ignored).
   Future<void> acceptOrder(String id, int prepMinutes) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/accept'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'prepTimeSeconds': prepMinutes * 60}),
         ));
   }
 
   /// GET /orders/:id — verified tenant-scoped order detail.
   Future<KitchenOrder> fetchOrder(String id) async {
-    final decoded = await _send(() => _client.get(
+    final decoded = await _send((headers) => _client.get(
           _uri('/orders/${Uri.encodeComponent(id)}'),
-          headers: _headers,
+          headers: headers,
         ));
     if (decoded is Map) {
       return parseOrder(decoded.cast<String, dynamic>());
@@ -112,27 +125,27 @@ class DirectoApiClient {
 
   /// POST /orders/:id/reject with {reason}.
   Future<void> rejectOrder(String id, String reason) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/reject'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'reason': reason}),
         ));
   }
 
   /// POST /orders/:id/confirm.
   Future<void> confirmOrder(String id) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/confirm'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode(const <String, dynamic>{}),
         ));
   }
 
   /// POST /orders/:id/ready.
   Future<void> readyOrder(String id) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/ready'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode(const <String, dynamic>{}),
         ));
   }
@@ -140,9 +153,9 @@ class DirectoApiClient {
   /// Cancel an already-accepted order (rupture, erreur…).
   /// POST /orders/:id/cancel with {reason} (DirectoBack).
   Future<void> cancelOrder(String id, String reason) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/cancel'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'reason': reason}),
         ));
   }
@@ -150,9 +163,9 @@ class DirectoApiClient {
   /// Deliveroo prep stage update (rider timing).
   /// POST /orders/:id/prep-stage with {stage: PrepStage.apiValue}.
   Future<void> setPrepStage(String id, PrepStage stage, {int? delay}) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/prep-stage'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'stage': stage.apiValue, if (delay != null) 'delay': delay}),
         ));
   }
@@ -166,9 +179,9 @@ class DirectoApiClient {
       String? reason,
       String? notes,
       bool emptyBody = false}) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/sync-status'),
-          headers: _headers,
+          headers: headers,
           // Always a JSON body ({} minimum), never empty.
           body: jsonEncode(emptyBody
               ? const <String, dynamic>{}
@@ -190,16 +203,16 @@ class DirectoApiClient {
   /// ASSUMED POST /orders/:id/picked-up (404 tolerated by caller).
   Future<void> handoffOrder(String id, {Provider? provider}) async {
     if (provider == Provider.deliveroo) {
-      await _send(() => _client.post(
+      await _send((headers) => _client.post(
             _uri('/orders/${Uri.encodeComponent(id)}/prep-stage'),
-            headers: _headers,
+            headers: headers,
             body: jsonEncode({'stage': 'collected'}),
           ));
       return;
     }
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/picked-up'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode(const <String, dynamic>{}),
         ));
   }
@@ -221,13 +234,13 @@ class DirectoApiClient {
   Future<List<Brand>> fetchBrands({String? accountId}) async {
     final account = accountId?.trim() ?? '';
     if (account.isEmpty) return _fetchBrandsAssumed();
-    final brandsRaw = await _send(() => _client.get(
+    final brandsRaw = await _send((headers) => _client.get(
           _uri('/owner/accounts/${Uri.encodeComponent(account)}/brands'),
-          headers: _headers,
+          headers: headers,
         ));
-    final storesRaw = await _send(() => _client.get(
+    final storesRaw = await _send((headers) => _client.get(
           _uri('/owner/accounts/${Uri.encodeComponent(account)}/stores'),
-          headers: _headers,
+          headers: headers,
         ));
     List<dynamic> listOf(dynamic v, String key) =>
         v is List ? v : (v is Map && v[key] is List ? v[key] as List : const []);
@@ -261,9 +274,9 @@ class DirectoApiClient {
 
   /// ASSUMED GET /brands fallback (no accountId configured).
   Future<List<Brand>> _fetchBrandsAssumed() async {
-    final decoded = await _send(() => _client.get(
+    final decoded = await _send((headers) => _client.get(
           _uri('/brands'),
-          headers: _headers,
+          headers: headers,
         ));
     final List<dynamic> rawList;
     if (decoded is List) {
@@ -300,9 +313,9 @@ class DirectoApiClient {
         .map((e) =>
             '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
         .join('&');
-    final decoded = await _send(() => _client.get(
+    final decoded = await _send((headers) => _client.get(
           _uri('/owner/accounts/${Uri.encodeComponent(accountId)}/orders?$qs'),
-          headers: _headers,
+          headers: headers,
         ));
     if (decoded is Map && decoded['orders'] is List) {
       return (
@@ -322,9 +335,9 @@ class DirectoApiClient {
   /// whatsapp}, events{...: bool}}.
   Future<Map<String, dynamic>> fetchNotificationSettings(
       String brandId) async {
-    final decoded = await _send(() => _client.get(
+    final decoded = await _send((headers) => _client.get(
           _uri('/owner/brands/${Uri.encodeComponent(brandId)}/notifications'),
-          headers: _headers,
+          headers: headers,
         ));
     if (decoded is Map) return decoded.cast<String, dynamic>();
     throw const ApiException('Réponse serveur inattendue (notifications)');
@@ -338,9 +351,9 @@ class DirectoApiClient {
     required Map<String, dynamic> channels,
     required Map<String, bool> events,
   }) async {
-    await _send(() => _client.put(
+    await _send((headers) => _client.put(
           _uri('/owner/brands/${Uri.encodeComponent(brandId)}/notifications'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'channels': channels, 'events': events}),
         ));
   }
@@ -364,9 +377,9 @@ class DirectoApiClient {
       }
     }
     if (!usedVerified) {
-      await _send(() => _client.post(
+      await _send((headers) => _client.post(
             _uri('/brands/${Uri.encodeComponent(brandId)}/pause'),
-            headers: _headers,
+            headers: headers,
             body: jsonEncode({'paused': paused}),
           ));
     }
@@ -375,10 +388,10 @@ class DirectoApiClient {
   /// Verified Uber store pause (admin-gated today, see above).
   Future<void> setUberStoreStatus(String externalStoreId,
       {required bool open}) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/uber/delivery/store/'
               '${Uri.encodeComponent(externalStoreId)}/update-store-status'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'status': open ? 'ONLINE' : 'PAUSED'}),
         ));
   }
@@ -394,9 +407,9 @@ class DirectoApiClient {
       await setUberStoreStatus(store.externalId!, open: open);
       return;
     }
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/stores/${Uri.encodeComponent(storeId)}/status'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'open': open}),
         ));
   }
@@ -416,9 +429,9 @@ class DirectoApiClient {
     String? brandId,
     String? storeId,
   }) async {
-    await _send(() => _client.patch(
+    await _send((headers) => _client.patch(
           _uri('/menu/items/${Uri.encodeComponent(itemId)}/availability'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({
             'available': available,
             if (brandId != null) 'brandId': brandId,
@@ -430,9 +443,9 @@ class DirectoApiClient {
   /// Legacy provider-wide pause. ASSUMED, pending Astra —
   /// prefer per-store pause.
   Future<void> setProviderOpen(Provider provider, bool open) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/stores/${provider.apiValue}/status'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'open': open}),
         ));
   }
@@ -440,9 +453,9 @@ class DirectoApiClient {
   /// Contest a refund/dispute (Historique).
   /// ASSUMED ENDPOINT: POST /orders/:id/dispute {reason}.
   Future<void> disputeOrder(String id, String reason) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/dispute'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'reason': reason}),
         ));
   }
@@ -454,9 +467,9 @@ class DirectoApiClient {
   /// reason, amountCents|amount, createdAt, source, status}.
   /// Caller degrades to an empty list when unavailable.
   Future<List<Refund>> fetchRefunds() async {
-    final decoded = await _send(() => _client.get(
+    final decoded = await _send((headers) => _client.get(
           _uri('/refunds'),
-          headers: _headers,
+          headers: headers,
         ));
     final List<dynamic> rawList;
     if (decoded is List) {
@@ -509,9 +522,9 @@ class DirectoApiClient {
   /// unhappy -> owner alert. ASSUMED ENDPOINT:
   /// POST /orders/:id/review-request {satisfied: bool}.
   Future<void> requestReview(String id, bool satisfied) async {
-    await _send(() => _client.post(
+    await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/review-request'),
-          headers: _headers,
+          headers: headers,
           body: jsonEncode({'satisfied': satisfied}),
         ));
   }
@@ -523,10 +536,11 @@ class DirectoApiClient {
   /// Runs one request, translating transport/HTTP failures into
   /// [ApiException] and returning the decoded JSON body (or null
   /// for empty bodies).
-  Future<dynamic> _send(Future<http.Response> Function() run) async {
+  Future<dynamic> _send(
+      Future<http.Response> Function(Map<String, String> headers) run) async {
     final http.Response response;
     try {
-      response = await run().timeout(_timeout);
+      response = await run(await _headers).timeout(_timeout);
     } on TimeoutException {
       throw const ApiException('Le serveur ne répond pas (délai dépassé)');
     } on http.ClientException catch (e) {
@@ -545,6 +559,18 @@ class DirectoApiClient {
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (response.statusCode == 401) {
+        // Backend verifyIdToken (revocation) + active membership
+        // required; missing membership is also 401. Sign out to
+        // the login gate instead of refreshing in a loop.
+        await _onUnauthorized?.call();
+        throw ApiException(
+          _errorMessage(decoded) ??
+              'Session refusée : compte non rattaché à un '
+                  'restaurant actif. Reconnectez-vous.',
+          statusCode: 401,
+        );
+      }
       throw ApiException(
         _errorMessage(decoded) ?? 'Erreur serveur (${response.statusCode})',
         statusCode: response.statusCode,

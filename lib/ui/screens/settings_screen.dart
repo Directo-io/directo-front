@@ -1046,11 +1046,9 @@ class _ParametresSection extends ConsumerStatefulWidget {
 class _ParametresSectionState extends ConsumerState<_ParametresSection> {
   late final TextEditingController _nameController;
   late final TextEditingController _baseUrlController;
-  late final TextEditingController _tokenController;
   late final TextEditingController _accountController;
   late bool _demoMode;
   late bool _soundOn;
-  bool _tokenVisible = false;
 
   @override
   void initState() {
@@ -1058,7 +1056,6 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
     final settings = ref.read(settingsProvider);
     _nameController = TextEditingController(text: settings.restaurantName);
     _baseUrlController = TextEditingController(text: settings.baseUrl);
-    _tokenController = TextEditingController(text: settings.token ?? '');
     _accountController = TextEditingController(text: settings.accountId);
     _demoMode = settings.demoMode;
     _soundOn = settings.soundOn;
@@ -1068,17 +1065,13 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
   void dispose() {
     _nameController.dispose();
     _baseUrlController.dispose();
-    _tokenController.dispose();
     _accountController.dispose();
     super.dispose();
   }
 
   void _save() {
-    final token = _tokenController.text.trim();
     ref.read(settingsProvider.notifier).save(
           baseUrl: _baseUrlController.text.trim(),
-          token: token.isEmpty ? null : token,
-          clearToken: token.isEmpty,
           accountId: _accountController.text.trim(),
           restaurantName: _nameController.text.trim(),
           demoMode: _demoMode,
@@ -1126,33 +1119,6 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     labelText: 'URL du serveur DirectoBack',
                     hintText: 'https://api.directo.example',
                     prefixIcon: Icon(Icons.link, color: DirectoColors.faint),
-                  ),
-                  style: _fieldStyle,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _tokenController,
-                  obscureText: !_tokenVisible,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: 'Jeton d\'accès (Firebase)',
-                    hintText: 'Collez le jeton Firebase ID',
-                    prefixIcon: const Icon(
-                      Icons.key_outlined,
-                      color: DirectoColors.faint,
-                    ),
-                    suffixIcon: IconButton(
-                      tooltip: _tokenVisible ? 'Masquer' : 'Afficher',
-                      onPressed: () =>
-                          setState(() => _tokenVisible = !_tokenVisible),
-                      icon: Icon(
-                        _tokenVisible
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        color: DirectoColors.secondary,
-                      ),
-                    ),
                   ),
                   style: _fieldStyle,
                 ),
@@ -1369,7 +1335,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const SizedBox(height: 28),
                 Center(
                   child: Text(
-                    'Directo · Version 1.3.3'
+                    'Directo · Version 1.4.0'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: const TextStyle(
                       fontSize: 13,
