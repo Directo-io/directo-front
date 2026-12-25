@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../data/background_service.dart';
 import '../../data/providers.dart';
 import '../../domain/order.dart';
+import '../../domain/refund.dart';
 import '../print_flow.dart';
 import '../strings.dart';
 import 'settings_screen.dart';
@@ -141,7 +142,21 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   Widget build(BuildContext context) {
+    // New refund (demo timer / live refresh): notify + badge.
+    ref.listen(refundsProvider, (previous, next) {
+      final before = previous?.unreadCount ?? 0;
+      if (next.unreadCount > before && next.refunds.isNotEmpty) {
+        final refund = next.refunds.first;
+        showSnack(
+          context,
+          'Nouveau remboursement ${refund.displayNumber} · '
+          '${refund.reason} · -${(refund.amountCents / 100).toStringAsFixed(2).replaceAll('.', ',')} € '
+          '(${refund.source.label}) — voir Historique.',
+        );
+      }
+    });
     final orders = ref.watch(ordersProvider);
+    final refundsUnread = ref.watch(refundsProvider).unreadCount;
     final settings = ref.watch(settingsProvider);
     final brandsNotifier = ref.watch(brandsProvider.notifier);
     final offlineStores = brandsNotifier.offlineStores;
@@ -266,6 +281,7 @@ class _AppShellState extends ConsumerState<AppShell>
           _BottomNav(
             index: _index,
             nouvellesCount: orders.nouvellesCount,
+            refundsUnread: refundsUnread,
             strings: AppStrings(settings.language),
             onSelect: (i) => setState(() => _index = i),
           ),
@@ -279,12 +295,14 @@ class _BottomNav extends StatelessWidget {
   const _BottomNav({
     required this.index,
     required this.nouvellesCount,
+    required this.refundsUnread,
     required this.strings,
     required this.onSelect,
   });
 
   final int index;
   final int nouvellesCount;
+  final int refundsUnread;
   final AppStrings strings;
   final ValueChanged<int> onSelect;
 
@@ -316,6 +334,7 @@ class _BottomNav extends StatelessWidget {
               icon: Icons.history,
               label: strings.historique,
               active: index == 2,
+              badge: refundsUnread,
               onTap: () => onSelect(2),
             ),
           ],
@@ -403,8 +422,7 @@ class _OnboardingWizard extends ConsumerStatefulWidget {
   const _OnboardingWizard();
 
   @override
-  ConsumerState<_OnboardingWizard> createState() =>
-      _OnboardingWizardState();
+  ConsumerState<_OnboardingWizard> createState() => _OnboardingWizardState();
 }
 
 class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
@@ -480,9 +498,7 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
                         const SizedBox(width: 10),
                         Expanded(child: Text(brand.name)),
                         Text(
-                          brand.stores
-                              .map((s) => s.provider.label)
-                              .join(' · '),
+                          brand.stores.map((s) => s.provider.label).join(' · '),
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,

@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../domain/order.dart';
+import '../domain/refund.dart';
 
 /// A failed Directo API call. [message] is safe to show in the UI
 /// (French where we generate it ourselves).
@@ -118,6 +119,57 @@ class DirectoApiClient {
           headers: _headers,
           body: jsonEncode(const <String, dynamic>{}),
         ));
+  }
+
+  /// Cancel an already-accepted order (rupture, erreur…).
+  /// POST /orders/:id/cancel with {reason} (DirectoBack).
+  Future<void> cancelOrder(String id, String reason) async {
+    await _send(() => _client.post(
+          _uri('/orders/${Uri.encodeComponent(id)}/cancel'),
+          headers: _headers,
+          body: jsonEncode({'reason': reason}),
+        ));
+  }
+
+  /// Deliveroo prep stage update (rider timing).
+  /// POST /orders/:id/prep-stage with {stage: PrepStage.apiValue}.
+  Future<void> setPrepStage(String id, PrepStage stage) async {
+    await _send(() => _client.post(
+          _uri('/orders/${Uri.encodeComponent(id)}/prep-stage'),
+          headers: _headers,
+          body: jsonEncode({'stage': stage.apiValue}),
+        ));
+  }
+
+  /// Re-sync one order's status from the provider.
+  /// POST /orders/:id/sync-status (DirectoBack).
+  Future<void> syncOrderStatus(String id) async {
+    await _send(() => _client.post(
+          _uri('/orders/${Uri.encodeComponent(id)}/sync-status'),
+          headers: _headers,
+          body: jsonEncode(const <String, dynamic>{}),
+        ));
+  }
+
+  /// Recover missed Uber orders (tablet was off / webhook lost).
+  /// POST /uber/stores/sync-orders; returns recovered count when
+  /// the backend reports one (recovered/imported/count/orders).
+  Future<int> recoverOrders() async {
+    final decoded = await _send(() => _client.post(
+          _uri('/uber/stores/sync-orders'),
+          headers: _headers,
+          body: jsonEncode(const <String, dynamic>{}),
+        ));
+    if (decoded is Map) {
+      for (final key in const ['recovered', 'imported', 'count', 'created']) {
+        final value = _int(decoded[key]);
+        if (value != null) return value;
+      }
+      final orders = decoded['orders'];
+      if (orders is List) return orders.length;
+    }
+    if (decoded is List) return decoded.length;
+    return 0;
   }
 
   /// Mark an order handed to the courier.
@@ -236,6 +288,64 @@ class DirectoApiClient {
         ));
   }
 
+  /// GET /refunds — platform refunds/adjustments for Historique.
+  ///
+  /// ASSUMED ENDPOINT (backend/Astra): bare list or {refunds:[...]},
+  /// each {id, orderId, displayNumber, provider, brandName, brandId,
+  /// reason, amountCents|amount, createdAt, source, status}.
+  /// Caller degrades to an empty list when unavailable.
+  Future<List<Refund>> fetchRefunds() async {
+    final decoded = await _send(() => _client.get(
+          _uri('/refunds'),
+          headers: _headers,
+        ));
+    final List<dynamic> rawList;
+    if (decoded is List) {
+      rawList = decoded;
+    } else if (decoded is Map && decoded['refunds'] is List) {
+      rawList = decoded['refunds'] as List<dynamic>;
+    } else {
+      throw const ApiException('Réponse serveur inattendue (remboursements)');
+    }
+    return rawList
+        .whereType<Map<dynamic, dynamic>>()
+        .map((raw) => parseRefund(raw.cast<String, dynamic>()))
+        .where((refund) => refund.id.isNotEmpty)
+        .toList();
+  }
+
+  /// Parse one refund (flexible aliases). Public for tests.
+  static Refund parseRefund(Map<String, dynamic> json) {
+    final provider = providerFromApi(
+      _string(json['provider'] ?? json['source_platform'] ?? json['channel']) ??
+          '',
+    );
+    final orderId = _string(json['orderId'] ?? json['order_id'])?.trim() ?? '';
+    return Refund(
+      id: _string(json['id'] ?? json['_id'])?.trim() ?? '',
+      orderId: orderId,
+      displayNumber: _displayNumber(
+        json['displayNumber'] ?? json['orderNumber'],
+        fallbackId: orderId,
+      ),
+      provider: provider,
+      brandName: _brandNameOf(json),
+      brandId: _nestedId(json, 'brand', const ['brandId', 'brand_id']),
+      reason: _string(json['reason'] ?? json['motif'])?.trim() ??
+          'Remboursement plateforme',
+      amountCents: (_int(json['amountCents'] ?? json['refundCents']) ??
+              _eurosToCents(json['amount']) ??
+              0)
+          .abs(),
+      createdAt:
+          _date(json['createdAt'] ?? json['date'] ?? json['refundedAt']) ??
+              DateTime.now(),
+      source: RefundSourceX.fromApi(_string(json['source']), provider),
+      status: RefundStatusX.fromApi(_string(json['status'])),
+      unread: json['unread'] == true,
+    );
+  }
+
   /// Review flywheel: happy customer -> Google review request,
   /// unhappy -> owner alert. ASSUMED ENDPOINT:
   /// POST /orders/:id/review-request {satisfied: bool}.
@@ -346,6 +456,9 @@ class DirectoApiClient {
       storeId: _nestedId(json, 'store', const ['storeId', 'store_id']),
       locationId:
           _nestedId(json, 'location', const ['locationId', 'location_id']),
+      prepStage: prepStageFromApi(
+        _string(json['prepStage'] ?? json['prep_stage'] ?? json['stage']),
+      ),
     );
   }
 
@@ -406,7 +519,8 @@ class DirectoApiClient {
       name: _string(json['name'])?.trim() ?? '',
       open: _openOf(json),
       tone: (_int(json['tone']) ?? 1).clamp(0, 2),
-      locationId: _nestedId(json, 'location', const ['locationId', 'location_id']),
+      locationId:
+          _nestedId(json, 'location', const ['locationId', 'location_id']),
       locationName: location is Map ? _string(location['name']) : null,
       stores: storesRaw is List
           ? storesRaw
@@ -414,11 +528,10 @@ class DirectoApiClient {
               .map((raw) {
                 final store = raw.cast<String, dynamic>();
                 return BrandStore(
-                  storeId: _string(store['storeId'] ??
-                              store['id'] ??
-                              store['_id'])
-                          ?.trim() ??
-                      '',
+                  storeId:
+                      _string(store['storeId'] ?? store['id'] ?? store['_id'])
+                              ?.trim() ??
+                          '',
                   provider: providerFromApi(
                     _string(store['provider'] ?? store['channel']) ?? '',
                   ),

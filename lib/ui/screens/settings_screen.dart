@@ -321,11 +321,12 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                 ),
                 child: Row(
                   children: <Widget>[
-                    ProviderBadge(provider: store.provider, dimmed: !store.open),
+                    ProviderBadge(
+                        provider: store.provider, dimmed: !store.open),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Text(
-                        '${brand.shortName} · ${store.provider.label}',
+                        brand.shortName,
                         style: const TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
@@ -1351,7 +1352,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const SizedBox(height: 28),
                 Center(
                   child: Text(
-                    'Directo · Version 1.3.1'
+                    'Directo · Version 1.3.2'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: const TextStyle(
                       fontSize: 13,
@@ -2073,8 +2074,7 @@ class _AccountSection extends ConsumerWidget {
             child: const Text('Annuler'),
           ),
           FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(controller.text.trim()),
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
             child: const Text('Enregistrer'),
           ),
         ],
@@ -2162,8 +2162,7 @@ class _SupplierSectionState extends ConsumerState<_SupplierSection> {
         _SwitchRow(
           icon: Icons.local_shipping_outlined,
           title: 'Rappel commande fournisseur',
-          subtitle:
-              'Bannière 1 h avant l\'heure de clôture des commandes '
+          subtitle: 'Bannière 1 h avant l\'heure de clôture des commandes '
               '(ex. viande, légumes) pour ne jamais rater le créneau.',
           value: settings.supplierReminder,
           onChanged: notifier.setSupplierReminder,
@@ -2199,8 +2198,7 @@ class _SupplierSectionState extends ConsumerState<_SupplierSection> {
                     );
                     if (picked != null) {
                       notifier.setSupplier(
-                        cutoff:
-                            '${picked.hour.toString().padLeft(2, '0')}:'
+                        cutoff: '${picked.hour.toString().padLeft(2, '0')}:'
                             '${picked.minute.toString().padLeft(2, '0')}',
                       );
                     }

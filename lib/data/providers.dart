@@ -15,6 +15,7 @@ import 'package:riverpod/riverpod.dart' as rp show Provider;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/order.dart';
+import '../domain/refund.dart';
 import 'alert_service.dart';
 import 'background_service.dart';
 import 'api_client.dart';
@@ -242,14 +243,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         storefrontUrl:
             prefs.getString('${_prefix}storefrontUrl') ?? state.storefrontUrl,
         language: prefs.getString('${_prefix}language') ?? state.language,
-        supplierReminder:
-            prefs.getBool('${_prefix}supplierReminder') ??
-                state.supplierReminder,
+        supplierReminder: prefs.getBool('${_prefix}supplierReminder') ??
+            state.supplierReminder,
         supplierName:
             prefs.getString('${_prefix}supplierName') ?? state.supplierName,
         supplierCutoff:
-            prefs.getString('${_prefix}supplierCutoff') ??
-                state.supplierCutoff,
+            prefs.getString('${_prefix}supplierCutoff') ?? state.supplierCutoff,
       );
     } catch (_) {
       // No persistence available: defaults (demo mode) still work.
@@ -501,7 +500,6 @@ class OrdersState {
     this.demoOffline = false,
     this.demoMode = true,
     this.queuedCount = 0,
-    this.brandFilterId,
   });
 
   final List<KitchenOrder> orders;
@@ -528,38 +526,19 @@ class OrdersState {
   /// Offline actions waiting to replay (live mode banner).
   final int queuedCount;
 
-  /// Commandes brand filter (null = Toutes les marques).
-  final String? brandFilterId;
-
-  bool _brandOk(KitchenOrder order, List<Brand> brands) {
-    if (brandFilterId == null) return true;
-    String? name;
-    for (final brand in brands) {
-      if (brand.id == brandFilterId) name = brand.name;
-    }
-    return order.matchesBrand(brandFilterId, name: name);
-  }
-
-  /// Orders under the active tab + brand filter, newest first.
-  /// [brands] resolves legacy name-only orders to the filtered id.
-  List<KitchenOrder> filteredFor([List<Brand> brands = const []]) {
-    final result = orders
-        .where((o) => filter.matches(o) && _brandOk(o, brands))
-        .toList()
+  /// Orders under the active tab, newest first. Commandes has no
+  /// brand filter: every marque stays visible, with the brand name
+  /// printed on each order row (RusHour pattern). Historique keeps
+  /// its own brand filter.
+  List<KitchenOrder> filteredFor() {
+    final result = orders.where((o) => filter.matches(o)).toList()
       ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
     return result;
   }
 
   List<KitchenOrder> get filtered => filteredFor();
 
-  int countFor(OrderFilter f, [List<Brand> brands = const []]) =>
-      orders.where((o) => f.matches(o) && _brandOk(o, brands)).length;
-
-  int enCoursCountForBrand(Brand brand) => orders
-      .where((o) =>
-          OrderFilter.enCours.matches(o) &&
-          o.matchesBrand(brand.id, name: brand.name))
-      .length;
+  int countFor(OrderFilter f) => orders.where(f.matches).length;
 
   int get nouvellesCount =>
       orders.where((o) => o.status == OrderStatus.nouvelle).length;
@@ -606,8 +585,6 @@ class OrdersState {
     bool? demoOffline,
     bool? demoMode,
     int? queuedCount,
-    String? brandFilterId,
-    bool clearBrandFilter = false,
   }) {
     return OrdersState(
       orders: orders ?? this.orders,
@@ -619,8 +596,6 @@ class OrdersState {
       demoOffline: demoOffline ?? this.demoOffline,
       demoMode: demoMode ?? this.demoMode,
       queuedCount: queuedCount ?? this.queuedCount,
-      brandFilterId:
-          clearBrandFilter ? null : (brandFilterId ?? this.brandFilterId),
     );
   }
 }
@@ -978,10 +953,6 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   void setFilter(OrderFilter filter) => state = state.copyWith(filter: filter);
 
-  void setBrandFilter(String? brandId) => state = brandId == null
-      ? state.copyWith(clearBrandFilter: true)
-      : state.copyWith(brandFilterId: brandId);
-
   // ------------------------------------------------------------------
   // Actions (optimistic; API follows in live mode)
   // ------------------------------------------------------------------
@@ -1009,6 +980,46 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       'refus de la commande',
       () => _ref.read(apiClientProvider).rejectOrder(id, reason),
     );
+  }
+
+  /// Cancel an accepted (preparing) order with a reason.
+  Future<void> cancelAccepted(String id, String reason) {
+    _updateOrder(id, (o) => o.copyWith(status: OrderStatus.refusee));
+    _stopAlertIfQueueClear();
+    return _runRemote(
+      'annulation de la commande',
+      () => _ref.read(apiClientProvider).cancelOrder(id, reason),
+    );
+  }
+
+  /// Deliveroo prep stage (En préparation → Emballage).
+  Future<void> setPrepStage(String id, PrepStage stage) {
+    _updateOrder(id, (o) => o.copyWith(prepStage: stage));
+    return _runRemote(
+      'étape de préparation',
+      () => _ref.read(apiClientProvider).setPrepStage(id, stage),
+    );
+  }
+
+  /// Actualiser one order from the provider (sync-status), then
+  /// poll so the board reflects provider truth. Demo: no-op success.
+  Future<void> syncOrder(String id) async {
+    if (_demoMode) return;
+    await _ref.read(apiClientProvider).syncOrderStatus(id);
+    refresh();
+  }
+
+  /// Récupérer les commandes manquées: sync-orders recovery +
+  /// poll. Returns recovered count for the toast. Demo simulates
+  /// one recovered order arriving on the board.
+  Future<int> recoverOrders() async {
+    if (_demoMode) {
+      addDemoOrder();
+      return 1;
+    }
+    final recovered = await _ref.read(apiClientProvider).recoverOrders();
+    refresh();
+    return recovered;
   }
 
   Future<void> markReady(String id) {
@@ -1199,8 +1210,8 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
   bool _fromBackend = false;
   bool get fromBackend => _fromBackend;
 
-  bool get _demo => _isDemo?.call() ??
-      (_ref?.read(settingsProvider).demoMode ?? true);
+  bool get _demo =>
+      _isDemo?.call() ?? (_ref?.read(settingsProvider).demoMode ?? true);
 
   static const _prefix = 'directo.brandOpen.';
   static const _namePrefix = 'directo.brandName.';
@@ -1472,4 +1483,135 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
 
 final brandsProvider = StateNotifierProvider<BrandsNotifier, List<Brand>>(
   (ref) => BrandsNotifier(ref),
+);
+
+// =====================================================================
+// Refunds (Historique > Remboursements)
+// =====================================================================
+
+class RefundsState {
+  const RefundsState({this.refunds = const []});
+
+  final List<Refund> refunds;
+
+  int get unreadCount => refunds.where((r) => r.unread).length;
+
+  RefundSummary summary(DateTime now) => RefundSummary.of(refunds, now);
+}
+
+class RefundsNotifier extends StateNotifier<RefundsState> {
+  RefundsNotifier(this._ref) : super(const RefundsState()) {
+    final demo = _ref.read(settingsProvider).demoMode;
+    if (demo) {
+      state = RefundsState(
+        refunds: DemoOrderGenerator().seedRefunds(DateTime.now()),
+      );
+      // A fresh refund lands during service: badge on Historique
+      // nav + notification (AppShell listens for unread increases).
+      _demoTimer = Timer(const Duration(seconds: 75), addDemoRefund);
+    } else {
+      refresh();
+    }
+  }
+
+  final Ref _ref;
+  Timer? _demoTimer;
+  int _demoAdded = 0;
+
+  @override
+  void dispose() {
+    _demoTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Live: GET /refunds (assumed). Silent failure keeps the tab
+  /// empty instead of blanking Historique.
+  Future<void> refresh() async {
+    if (_ref.read(settingsProvider).demoMode) return;
+    try {
+      final refunds = await _ref.read(apiClientProvider).fetchRefunds();
+      if (!mounted) return;
+      refunds.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      state = RefundsState(refunds: refunds);
+    } catch (_) {
+      // Assumed endpoint not live yet.
+    }
+  }
+
+  void markAllRead() {
+    if (state.unreadCount == 0) return;
+    state = RefundsState(
+      refunds: [
+        for (final refund in state.refunds) refund.copyWith(unread: false),
+      ],
+    );
+  }
+
+  /// Demo: simulate a platform refund arriving now (also wired to
+  /// the "Simuler" button in the Remboursements tab).
+  void addDemoRefund() {
+    if (!_ref.read(settingsProvider).demoMode || _demoAdded >= 3) return;
+    _demoAdded++;
+    final done = _ref
+        .read(ordersProvider)
+        .orders
+        .where((o) => o.status == OrderStatus.terminee)
+        .toList();
+    if (done.isEmpty) return;
+    final order = done[_demoAdded % done.length];
+    const reasons = <String>[
+      'Article manquant',
+      'Article endommagé',
+      'Commande incomplète',
+    ];
+    final refund = Refund(
+      id: 'demo-refund-live-$_demoAdded',
+      orderId: order.id,
+      displayNumber: order.displayNumber,
+      provider: order.provider,
+      brandName: order.brandName,
+      brandId: order.brandId,
+      reason: reasons[_demoAdded % reasons.length],
+      amountCents: 450 + _demoAdded * 220,
+      createdAt: DateTime.now(),
+      source: order.provider == Provider.deliveroo
+          ? RefundSource.tempsReel
+          : RefundSource.rapport,
+      unread: true,
+    );
+    state = RefundsState(refunds: [refund, ...state.refunds]);
+  }
+
+  /// Contest one refund. Optimistic status change; live mode calls
+  /// POST /orders/:id/dispute and rolls back on failure.
+  /// Returns a French error message, or null on success.
+  Future<String?> contest(Refund refund) async {
+    final previous = state.refunds;
+    state = RefundsState(
+      refunds: [
+        for (final r in state.refunds)
+          if (r.id == refund.id)
+            r.copyWith(status: RefundStatus.conteste, unread: false)
+          else
+            r,
+      ],
+    );
+    if (_ref.read(settingsProvider).demoMode) return null;
+    try {
+      await _ref.read(apiClientProvider).disputeOrder(
+            refund.orderId,
+            'Contestation remboursement : ${refund.reason}',
+          );
+      return null;
+    } catch (e) {
+      state = RefundsState(refunds: previous);
+      return e is ApiException
+          ? 'Échec de la contestation : ${e.message}'
+          : 'Échec de la contestation, réessayez.';
+    }
+  }
+}
+
+final refundsProvider = StateNotifierProvider<RefundsNotifier, RefundsState>(
+  (ref) => RefundsNotifier(ref),
 );

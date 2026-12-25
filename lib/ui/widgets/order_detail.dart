@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' hide Provider;
 
 import '../../core/theme.dart';
 import '../../data/api_client.dart';
@@ -213,7 +213,7 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
             spacing: 12,
             runSpacing: 8,
             children: <Widget>[
-              ProviderBadge(provider: order.provider),
+              ProviderBadge(provider: order.provider, size: 44),
               if (order.brandLabel.isNotEmpty)
                 BrandChip(label: order.brandLabel, brandId: order.brandId),
               Text(
@@ -400,19 +400,7 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
       ),
       child: switch (order.status) {
         OrderStatus.nouvelle => _newActions(order),
-        OrderStatus.preparation => _PrimaryButton(
-            label: 'Commande prête',
-            icon: Icons.check_circle_outline,
-            color: DirectoColors.terracotta,
-            onTap: () {
-              notifier.markReady(order.id);
-              showSnack(
-                context,
-                'Commande ${order.displayNumber} prête — '
-                'le livreur est prévenu.',
-              );
-            },
-          ),
+        OrderStatus.preparation => _preparationActions(order),
         OrderStatus.prete => _PrimaryButton(
             label: 'Remise au livreur',
             icon: Icons.delivery_dining,
@@ -488,9 +476,7 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
       return;
     }
     try {
-      await ref
-          .read(apiClientProvider)
-          .requestReview(order.id, satisfied);
+      await ref.read(apiClientProvider).requestReview(order.id, satisfied);
       if (context.mounted) {
         showSnack(
           context,
@@ -508,6 +494,204 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
         );
       }
     }
+  }
+
+  /// Accepted/preparing: Deliveroo prep-stage selector, big
+  /// Prête button, then Actualiser (sync-status) + Annuler.
+  Widget _preparationActions(KitchenOrder order) {
+    final notifier = ref.read(ordersProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (order.provider == Provider.deliveroo) ...<Widget>[
+          Row(
+            children: <Widget>[
+              const Text(
+                'Étape Deliveroo',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: DirectoColors.secondary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    for (final stage in PrepStage.values)
+                      _PrepStageChip(
+                        stage: stage,
+                        selected:
+                            (order.prepStage ?? PrepStage.enPreparation) ==
+                                stage,
+                        onTap: () async {
+                          await notifier.setPrepStage(order.id, stage);
+                          if (mounted) {
+                            showSnack(
+                              context,
+                              'Étape « ${stage.label} » envoyée à Deliveroo.',
+                            );
+                          }
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
+        _PrimaryButton(
+          label: 'Commande prête',
+          icon: Icons.check_circle_outline,
+          color: DirectoColors.terracotta,
+          onTap: () {
+            notifier.markReady(order.id);
+            showSnack(
+              context,
+              'Commande ${order.displayNumber} prête — '
+              'le livreur est prévenu.',
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    try {
+                      await notifier.syncOrder(order.id);
+                      if (mounted) {
+                        showSnack(
+                          context,
+                          'Statut actualisé depuis ${order.provider.label}.',
+                        );
+                      }
+                    } catch (_) {
+                      if (mounted) {
+                        showSnack(
+                          context,
+                          'Actualisation impossible, réessayez.',
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.refresh, size: 20),
+                  label: const Text('Actualiser'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: DirectoColors.ink,
+                    side: const BorderSide(
+                        color: DirectoColors.border, width: 1.5),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  onPressed: () => _cancelFlow(order),
+                  icon: const Icon(Icons.cancel_outlined, size: 20),
+                  label: const Text('Annuler la commande'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: DirectoColors.red,
+                    side: const BorderSide(color: DirectoColors.red),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// Cancel after accept: reason picker + explicit confirm.
+  Future<void> _cancelFlow(KitchenOrder order) async {
+    const reasons = <String>[
+      'Produit en rupture',
+      'Erreur de préparation',
+      'Restaurant fermé',
+      'Trop de commandes',
+      'Autre raison',
+    ];
+    String? selected;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: Text('Annuler ${order.displayNumber} ?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'La commande est déjà acceptée. Choisissez un motif, '
+                'la plateforme et le client seront prévenus.',
+                style: TextStyle(fontSize: 15, height: 1.45),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (final reason in reasons)
+                    ChoiceChip(
+                      label: Text(reason),
+                      selected: selected == reason,
+                      onSelected: (_) => setLocal(() => selected = reason),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Retour'),
+            ),
+            FilledButton(
+              onPressed: selected == null
+                  ? null
+                  : () => Navigator.of(context).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: DirectoColors.red,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text("Confirmer l'annulation"),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || selected == null || !mounted) return;
+    await ref.read(ordersProvider.notifier).cancelAccepted(order.id, selected!);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    showSnack(
+      context,
+      'Commande ${order.displayNumber} annulée — $selected.',
+    );
   }
 
   Widget _newActions(KitchenOrder order) {
@@ -880,6 +1064,61 @@ class _DoneBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PrepStageChip extends StatelessWidget {
+  const _PrepStageChip({
+    required this.stage,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final PrepStage stage;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? const Color(0xFF00CCBC) : Colors.white,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? const Color(0xFF00CCBC) : DirectoColors.border,
+              width: 2,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                stage == PrepStage.enPreparation
+                    ? Icons.soup_kitchen_outlined
+                    : Icons.inventory_2_outlined,
+                size: 18,
+                color: selected ? Colors.white : DirectoColors.secondary,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                stage.label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? Colors.white : const Color(0xFF4B4D55),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

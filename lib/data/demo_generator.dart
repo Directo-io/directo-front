@@ -8,6 +8,7 @@ library;
 import 'dart:math';
 
 import '../domain/order.dart';
+import '../domain/refund.dart';
 
 /// One catalog entry: dish name, price in cents, menu category.
 typedef DemoDish = ({String name, int priceCents, String category});
@@ -63,7 +64,7 @@ class DemoOrderGenerator {
       ..._shared,
     ],
     'thai-street': [
-      (name: 'Pad Thaï poulet', priceCents: 1290, category: 'Woks'),
+      (name: 'Pad Thaï poulet', priceCents: 690, category: 'Woks'),
       (name: 'Curry rouge bœuf', priceCents: 1390, category: 'Currys'),
       (name: 'Bobun poulet', priceCents: 1190, category: 'Bobuns'),
       (name: 'Nems poulet x4', priceCents: 690, category: 'Entrées'),
@@ -148,6 +149,28 @@ class DemoOrderGenerator {
       (OrderStatus.prete, 17, Provider.uberEats),
       (OrderStatus.prete, 21, Provider.deliveroo),
       (OrderStatus.terminee, 34, Provider.uberEats),
+      // Completed history so Historique / Remboursements / Récap
+      // have a believable day + week behind them.
+      (OrderStatus.terminee, 52, Provider.deliveroo),
+      (OrderStatus.terminee, 71, Provider.uberEats),
+      (OrderStatus.terminee, 94, Provider.deliveroo),
+      (OrderStatus.terminee, 122, Provider.uberEats),
+      (OrderStatus.terminee, 151, Provider.deliveroo),
+      (OrderStatus.terminee, 183, Provider.uberEats),
+      (OrderStatus.terminee, 214, Provider.deliveroo),
+      (OrderStatus.terminee, 246, Provider.uberEats),
+      (OrderStatus.terminee, 1510, Provider.deliveroo),
+      (OrderStatus.terminee, 1625, Provider.uberEats),
+      (OrderStatus.terminee, 2890, Provider.deliveroo),
+      (OrderStatus.terminee, 3015, Provider.uberEats),
+      (OrderStatus.terminee, 278, Provider.deliveroo),
+      (OrderStatus.terminee, 305, Provider.uberEats),
+      (OrderStatus.terminee, 337, Provider.deliveroo),
+      (OrderStatus.terminee, 369, Provider.uberEats),
+      (OrderStatus.terminee, 402, Provider.deliveroo),
+      (OrderStatus.terminee, 438, Provider.uberEats),
+      (OrderStatus.terminee, 471, Provider.deliveroo),
+      (OrderStatus.terminee, 512, Provider.uberEats),
     ];
 
     final orders = <KitchenOrder>[];
@@ -162,11 +185,17 @@ class DemoOrderGenerator {
         provider: provider,
         status: status,
         customerName: _pick(_customerNames),
-        courierName:
-            status == OrderStatus.nouvelle ? null : _pick(_courierNames),
-        courierEtaMinutes: switch (status) {
-          OrderStatus.prete => 2 + _random.nextInt(6),
-          OrderStatus.preparation => 6 + _random.nextInt(10),
+        courierName: status == OrderStatus.nouvelle
+            ? null
+            : _courierNames[i % _courierNames.length],
+        // Deterministic ETAs so the row urgency colours
+        // (green >10, amber 5-10, red <5/late) all show.
+        courierEtaMinutes: switch (i) {
+          3 => 12,
+          4 => 8,
+          5 => 14,
+          6 => 2, // ready 13 min: courier late, red
+          7 => 4,
           _ => null,
         },
         items: items,
@@ -192,11 +221,132 @@ class DemoOrderGenerator {
             ? now.subtract(Duration(minutes: i == 6 ? 13 : 4))
             : null,
         scheduledFor: i == 2 ? now.add(const Duration(minutes: 25)) : null,
+        prepStage:
+            provider == Provider.deliveroo && status == OrderStatus.preparation
+                ? PrepStage.enPreparation
+                : null,
         // Courier assigned from preparation onwards in demo so the
         // drawer header (courier + ETA) is visible right away.
       ));
     }
     return orders;
+  }
+
+  /// Demo refunds linked to the completed seed orders above
+  /// (#1052 onwards): Deliveroo = Temps réel, Uber = Rapport.
+  List<Refund> seedRefunds(DateTime now) {
+    Refund make(
+      int n,
+      int orderNumber,
+      Provider provider,
+      String brand,
+      String brandId,
+      String reason,
+      int cents,
+      Duration ago,
+      RefundStatus status, {
+      bool unread = false,
+    }) =>
+        Refund(
+          id: 'demo-refund-$n',
+          orderId: 'demo-$orderNumber',
+          displayNumber: '#$orderNumber',
+          provider: provider,
+          brandName: brand,
+          brandId: brandId,
+          reason: reason,
+          amountCents: cents,
+          createdAt: now.subtract(ago),
+          source: provider == Provider.deliveroo
+              ? RefundSource.tempsReel
+              : RefundSource.rapport,
+          status: status,
+          unread: unread,
+        );
+    return <Refund>[
+      make(
+          1,
+          1052,
+          Provider.deliveroo,
+          'Pizza Napoli — Lyon 7e',
+          'pizza-napoli',
+          'Article manquant',
+          390,
+          const Duration(minutes: 38),
+          RefundStatus.nouveau,
+          unread: true),
+      make(
+          2,
+          1053,
+          Provider.uberEats,
+          'Thai Street — Lyon 7e',
+          'thai-street',
+          'Article endommagé',
+          690,
+          const Duration(hours: 1, minutes: 12),
+          RefundStatus.nouveau,
+          unread: true),
+      make(
+          3,
+          1054,
+          Provider.deliveroo,
+          'Burger House — Lyon 7e',
+          'burger-house',
+          'Commande incomplète',
+          450,
+          const Duration(hours: 2, minutes: 5),
+          RefundStatus.enCours),
+      make(
+          4,
+          1055,
+          Provider.uberEats,
+          'Tacos & Co — Lyon 7e',
+          'tacos-co',
+          'Qualité insuffisante',
+          590,
+          const Duration(hours: 3, minutes: 20),
+          RefundStatus.conteste),
+      make(
+          5,
+          1056,
+          Provider.deliveroo,
+          'Pizza Napoli — Lyon 7e',
+          'pizza-napoli',
+          'Article incorrect',
+          550,
+          const Duration(hours: 4, minutes: 2),
+          RefundStatus.cloture),
+      make(
+          6,
+          1060,
+          Provider.deliveroo,
+          'Pizza Napoli — Lyon 7e',
+          'pizza-napoli',
+          'Article manquant',
+          1390,
+          const Duration(days: 1, hours: 2),
+          RefundStatus.cloture),
+      make(
+          7,
+          1061,
+          Provider.uberEats,
+          'Thai Street — Lyon 7e',
+          'thai-street',
+          'Livraison très en retard',
+          450,
+          const Duration(days: 1, hours: 5),
+          RefundStatus.enCours),
+      make(
+          8,
+          1062,
+          Provider.deliveroo,
+          'Burger House — Lyon 7e',
+          'burger-house',
+          'Article endommagé',
+          390,
+          const Duration(days: 2, hours: 3),
+          RefundStatus.cloture),
+    ];
   }
 
   /// One fresh live arrival from an open provider channel.
@@ -218,12 +368,14 @@ class DemoOrderGenerator {
     final combos = <(Brand, Provider)>[
       for (final brand in openBrands ?? demoBrands)
         for (final provider in openProviders)
-          if (brand.open &&
-              (brand.storeFor(provider)?.open ?? true))
+          if (brand.open && (brand.storeFor(provider)?.open ?? true))
             (brand, provider),
     ];
     final (brand, provider) = combos.isEmpty
-        ? (_pick(demoBrands), openProviders[_random.nextInt(openProviders.length)])
+        ? (
+            _pick(demoBrands),
+            openProviders[_random.nextInt(openProviders.length)]
+          )
         : combos[_random.nextInt(combos.length)];
     final allergy = _random.nextInt(10) == 0;
     final items = _randomItems(allergy: allergy, brandId: brand.id);

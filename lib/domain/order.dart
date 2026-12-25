@@ -31,6 +31,37 @@ Provider providerFromApi(String raw) => raw.toLowerCase().contains('deliveroo')
     ? Provider.deliveroo
     : Provider.uberEats;
 
+/// Deliveroo preparation stage (rider timing). Backend enum
+/// values sent to POST /orders/:id/prep-stage as {stage: apiValue}.
+enum PrepStage { enPreparation, emballage }
+
+extension PrepStageX on PrepStage {
+  String get label => switch (this) {
+        PrepStage.enPreparation => 'En préparation',
+        PrepStage.emballage => 'Emballage',
+      };
+
+  String get apiValue => switch (this) {
+        PrepStage.enPreparation => 'in_kitchen',
+        PrepStage.emballage => 'packaging',
+      };
+}
+
+PrepStage? prepStageFromApi(String? raw) {
+  switch ((raw ?? '').trim().toLowerCase()) {
+    case 'in_kitchen':
+    case 'en_preparation':
+    case 'preparing':
+      return PrepStage.enPreparation;
+    case 'packaging':
+    case 'emballage':
+    case 'packing':
+      return PrepStage.emballage;
+    default:
+      return null;
+  }
+}
+
 /// Lifecycle of an order on the kitchen tablet.
 enum OrderStatus { nouvelle, preparation, prete, terminee, refusee }
 
@@ -190,6 +221,7 @@ class KitchenOrder {
     this.locationId,
     this.readyAt,
     this.scheduledFor,
+    this.prepStage,
   });
 
   /// Backend id (or demo id). Stable identity for selection/dedup.
@@ -272,6 +304,9 @@ class KitchenOrder {
   /// When the order was marked ready (courier-late detection).
   final DateTime? readyAt;
 
+  /// Deliveroo prep stage, when set/known.
+  final PrepStage? prepStage;
+
   /// For scheduled orders: when preparation should start / the
   /// customer expects it. Null = ASAP order.
   final DateTime? scheduledFor;
@@ -310,6 +345,7 @@ class KitchenOrder {
     int? prepMinutes,
     Object? note = _unset,
     DateTime? readyAt,
+    PrepStage? prepStage,
   }) {
     return KitchenOrder(
       id: id,
@@ -341,6 +377,7 @@ class KitchenOrder {
       locationId: locationId,
       readyAt: readyAt ?? this.readyAt,
       scheduledFor: scheduledFor,
+      prepStage: prepStage ?? this.prepStage,
     );
   }
 }

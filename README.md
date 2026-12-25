@@ -12,6 +12,32 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **1.3.2** — Commandes decluttered per Youssef: brand filter chips
+  row ("Toutes les marques" + per-brand) removed (Historique keeps
+  its brand filter; brand chip on each order row unchanged);
+  Uber Eats / Deliveroo text pills replaced by
+  circular logo-style marks drawn in Flutter (green Uber Eats disc
+  with white micro-wordmark, teal Deliveroo disc with white
+  kangaroo glyph, accessible labels) in order rows, drawer,
+  Historique and Intégrations. Order rows also gain a courier
+  column (bike icon + rider name + ETA, urgency-coloured green
+  >10 / amber 5-10 / red <5 or late; demo seeds all three).
+  Historique gains inner tabs Commandes / Remboursements / Récap
+  (bottom nav stays at three): refund rows with provider logo,
+  French reason, negative red amount, Temps réel (Deliveroo) vs
+  Rapport (Uber) source badge, Contester, summary header
+  (aujourd'hui / semaine / % du CA), unread badge on Historique
+  nav + notification when a demo refund lands (Simuler button /
+  75s timer). Assumed endpoint: GET /refunds.
+  Drawer gains cancel-after-accept (reason picker + confirm,
+  POST /orders/:id/cancel), Deliveroo prep-stage selector
+  (En préparation/Emballage, POST /orders/:id/prep-stage),
+  per-order Actualiser (POST /orders/:id/sync-status); Commandes
+  gains Actualiser/Récupérer button + pull-to-refresh
+  (POST /uber/stores/sync-orders, toast "X commandes
+  récupérées", demo simulates).
+  Screenshots-only iteration, no APK.
+
 - **1.3.1** — Top-bar layout fix: the DÉMO / PAUSE / avatar cluster now
   sits flush at the right edge. Cause: restaurant name was a loose
   `Flexible` next to a `Spacer`; the two split the free space and the
@@ -179,6 +205,7 @@ Assumed (tablet degrades gracefully until they exist):
   `{available, brandId?, storeId?}`
 - `POST /orders/:id/picked-up`
 - `POST /orders/:id/dispute` `{reason}` (refund contestation)
+- `GET /refunds` (Historique > Remboursements; see api_client.dart)
 - `POST /orders/:id/review-request` `{satisfied: bool}`
   (happy -> Google review request, unhappy -> owner alert)
 - Payouts: tablet estimates fees (Uber 30%, Deliveroo 25%) until

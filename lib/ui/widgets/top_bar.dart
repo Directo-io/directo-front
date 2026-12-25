@@ -219,7 +219,7 @@ class _AvatarMenu extends ConsumerWidget {
         const PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 1.3.1',
+            'Directo · Version 1.3.2',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
@@ -476,8 +476,7 @@ class _BrandRow extends StatelessWidget {
                 if (brand.stores.isNotEmpty)
                   Text(
                     brand.stores
-                        .map((store) =>
-                            '${store.provider.label}'
+                        .map((store) => '${store.provider.label}'
                             '${store.open ? '' : ' (pause)'}')
                         .join(' · '),
                     maxLines: 1,

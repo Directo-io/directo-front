@@ -41,8 +41,9 @@ import 'provider_badge.dart';
 }
 
 /// One clean full-width row per order (RusHour pattern):
-/// provider chip · #id + time · age · customer · items · total ·
-/// status pill. No card, just a divider — whitespace does the work.
+/// provider logo disc · #id + time · age · customer (+ brand
+/// chip) · items · courier + ETA · total · status pill.
+/// No card, just a divider — whitespace does the work.
 class OrderRow extends StatelessWidget {
   const OrderRow({
     super.key,
@@ -174,6 +175,13 @@ class OrderRow extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (constraints.maxWidth >= 900) ...<Widget>[
+                    const SizedBox(width: 16),
+                    SizedBox(
+                      width: 138,
+                      child: _CourierCell(order: order),
+                    ),
+                  ],
                   const SizedBox(width: 16),
                   SizedBox(
                     width: narrow ? 70 : 92,
@@ -195,6 +203,75 @@ class OrderRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Courier column (RusHour pattern): bike icon, rider name and
+/// ETA minutes, coloured by urgency — green >10 min, amber
+/// 5–10, red <5 or courier already late on a ready order.
+/// Empty until the platform assigns a rider.
+class _CourierCell extends StatelessWidget {
+  const _CourierCell({required this.order});
+
+  final KitchenOrder order;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = order.courierName?.trim();
+    if (name == null || name.isEmpty) {
+      return const Text(
+        '—',
+        style: TextStyle(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w600,
+          color: DirectoColors.faint,
+        ),
+      );
+    }
+    final eta = order.courierEtaMinutes;
+    final color = order.courierLate || (eta != null && eta < 5)
+        ? DirectoColors.red
+        : eta != null && eta <= 10
+            ? const Color(0xFFB45309)
+            : DirectoColors.statusPreteText;
+    return Row(
+      children: <Widget>[
+        Icon(Icons.delivery_dining, size: 21, color: color),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: DirectoColors.ink,
+                ),
+              ),
+              Text(
+                order.courierLate
+                    ? 'en retard ${order.readyWaitMinutes} min'
+                    : eta == null
+                        ? 'en route'
+                        : 'arrivée ~$eta min',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
