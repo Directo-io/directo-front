@@ -1,17 +1,55 @@
-# directo
+# Directo — tablet app
 
-A new Flutter project.
+Android tablet app for Directo: Uber Eats + Deliveroo orders in one feed,
+designed for kitchen staff during a Friday rush. Light plain-white UI,
+split view (order feed + detail), filter tabs, auto-accept, prep-time
+stepper, per-provider open/pause, menu availability, history. French UI.
 
-## Getting Started
+Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
-This project is a starting point for a Flutter application.
+## Build on Mac
 
-A few resources to get you started if this is your first Flutter project:
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+# APK: build/app/outputs/flutter-apk/app-release.apk
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+If the Android scaffold needs regeneration/verification:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter create . --platforms=android
+```
+
+Then re-check `android/app/src/main/AndroidManifest.xml` keeps
+`android:screenOrientation="landscape"`, INTERNET and WAKE_LOCK permissions.
+
+Install on tablet: `flutter install` or copy the APK and sideload.
+
+## Connect to DirectoBack
+
+In the app: Réglages → set the DirectoBack base URL and paste a Firebase
+ID token, turn off Mode démo, save. Orders poll every 5s with backoff;
+actions are optimistic with an offline retry queue.
+
+Verified backend contract: Firebase Bearer auth, `GET /orders/list`,
+`POST /orders/:id/accept|reject|confirm|ready`, canonical statuses
+received/confirmed → nouvelle, accepted/preparing → préparation,
+ready → prête, picked_up/delivered → terminée, integer `totalCents`.
+
+Assumed endpoints (not in DirectoBack yet, marked in code):
+`POST /orders/:id/picked-up`, `PATCH /menu/items/:id/availability`,
+`POST /stores/:provider/status`. Printing is a placeholder.
+
+## Demo mode
+
+On by default: realistic simulated Friday-rush orders, rush cadence,
+pausing a provider stops its arrivals, auto-accept works. Use it to
+show the app without a backend.
+
+## Limits
+
+Token is pasted manually until a login flow exists. Release build uses
+debug signing — set up a keystore before distributing.

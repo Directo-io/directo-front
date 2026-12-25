@@ -1,50 +1,46 @@
-import 'package:directo/core/l10n/app_strings.dart';
-import 'package:directo/core/router/app_router.dart';
-import 'package:directo/core/theme/app_theme.dart';
-import 'package:directo/ui/core/widgets/screen_awake.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
-void main() async {
+import 'core/theme.dart';
+import 'ui/screens/app_shell.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Kitchen tablet: landscape only, immersive, screen always on.
+  await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]);
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  await WakelockPlus.enable();
+
+  await initializeDateFormatting('fr_FR');
+
   runApp(const ProviderScope(child: DirectoApp()));
 }
 
-class DirectoApp extends ConsumerWidget {
+class DirectoApp extends StatelessWidget {
   const DirectoApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return MaterialApp.router(
+  Widget build(BuildContext context) {
+    return MaterialApp(
       title: 'Directo',
-      // Created once; rebuilding it here used to reset navigation on every rebuild
-      routerConfig: ref.watch(routerProvider),
-      theme: directoTheme(context),
-      localizationsDelegates: const [
-        AppStringsDelegate(),
+      debugShowCheckedModeBanner: false,
+      theme: DirectoTheme.light,
+      locale: const Locale('fr', 'FR'),
+      supportedLocales: const <Locale>[Locale('fr', 'FR')],
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: const [Locale('fr'), Locale('en')],
-      locale: const Locale('fr'),
-      debugShowCheckedModeBanner: false,
-      builder: (context, child) => ScreenAwake(child: child),
+      home: const AppShell(),
     );
   }
-}
-
-/// Minimal localization delegate so strings switch between fr (default) and en.
-class AppStringsDelegate extends LocalizationsDelegate<AppStrings> {
-  const AppStringsDelegate();
-
-  @override
-  bool isSupported(Locale locale) => locale.languageCode == 'fr' || locale.languageCode == 'en';
-
-  @override
-  Future<AppStrings> load(Locale locale) => Future.value(AppStrings(locale));
-
-  @override
-  bool shouldReload(covariant AppStringsDelegate old) => false;
 }
