@@ -39,23 +39,16 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     super.dispose();
   }
 
-  /// Actualiser / récupérer: sync-orders recovery + poll, with
-  /// a toast reporting how many orders came back. Demo simulates
-  /// one recovered order.
-  Future<void> _recover(BuildContext context, {bool quiet = true}) async {
-    final notifier = ref.read(ordersProvider.notifier);
+  /// Actualiser: refetch the orders list only (sync-orders is
+  /// platform-admin only). Demo simulates a new arrival.
+  Future<void> _refresh(BuildContext context) async {
     try {
-      final recovered = await notifier.recoverOrders();
+      await ref.read(ordersProvider.notifier).refreshOrders();
       if (!context.mounted) return;
-      showSnack(
-        context,
-        recovered > 0
-            ? '$recovered commande${recovered > 1 ? 's' : ''} récupérée${recovered > 1 ? 's' : ''}.'
-            : 'À jour — aucune commande manquée.',
-      );
+      showSnack(context, 'Commandes actualisées.');
     } catch (_) {
       if (!context.mounted) return;
-      showSnack(context, 'Récupération impossible, réessayez.');
+      showSnack(context, 'Actualisation impossible, réessayez.');
     }
   }
 
@@ -133,7 +126,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                   SizedBox(
                     height: 48,
                     child: OutlinedButton.icon(
-                      onPressed: () => _recover(context),
+                      onPressed: () => _refresh(context),
                       icon: const Icon(Icons.refresh, size: 19),
                       label: const Text('Actualiser'),
                       style: OutlinedButton.styleFrom(

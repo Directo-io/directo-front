@@ -33,6 +33,7 @@ class AppSettings {
   const AppSettings({
     this.baseUrl = 'http://localhost:4100',
     this.token,
+    this.accountId = '',
     this.restaurantName = 'Tacos & Co — Lyon 7e',
     this.demoMode = true,
     this.soundOn = true,
@@ -61,6 +62,10 @@ class AppSettings {
 
   /// Firebase ID token for the backend, when configured.
   final String? token;
+
+  /// DirectoBack account id (owner brands/stores routes).
+  /// Empty until a /me endpoint exists (pending Astra).
+  final String accountId;
 
   final String restaurantName;
 
@@ -145,6 +150,7 @@ class AppSettings {
   AppSettings copyWith({
     String? baseUrl,
     String? token,
+    String? accountId,
     bool clearToken = false,
     String? restaurantName,
     bool? demoMode,
@@ -171,6 +177,7 @@ class AppSettings {
     return AppSettings(
       baseUrl: baseUrl ?? this.baseUrl,
       token: clearToken ? null : (token ?? this.token),
+      accountId: accountId ?? this.accountId,
       restaurantName: restaurantName ?? this.restaurantName,
       demoMode: demoMode ?? this.demoMode,
       soundOn: soundOn ?? this.soundOn,
@@ -216,6 +223,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       state = AppSettings(
         baseUrl: prefs.getString('${_prefix}baseUrl') ?? state.baseUrl,
         token: prefs.getString('${_prefix}token'),
+        accountId: prefs.getString('${_prefix}accountId') ?? '',
         restaurantName:
             prefs.getString('${_prefix}restaurantName') ?? state.restaurantName,
         demoMode: prefs.getBool('${_prefix}demoMode') ?? state.demoMode,
@@ -261,6 +269,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       final s = state;
       await Future.wait([
         prefs.setString('${_prefix}baseUrl', s.baseUrl),
+        prefs.setString('${_prefix}accountId', s.accountId),
         if (s.token == null)
           prefs.remove('${_prefix}token')
         else
@@ -306,6 +315,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> save({
     String? baseUrl,
     String? token,
+    String? accountId,
     bool clearToken = false,
     String? restaurantName,
     bool? demoMode,
@@ -319,6 +329,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     _update(state.copyWith(
       baseUrl: baseUrl,
       token: token,
+      accountId: accountId,
       clearToken: clearToken,
       restaurantName: restaurantName,
       demoMode: demoMode,
@@ -1001,25 +1012,35 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     );
   }
 
-  /// Actualiser one order from the provider (sync-status), then
-  /// poll so the board reflects provider truth. Demo: no-op success.
+  /// Actualiser one order: Deliveroo orders first send the
+  /// sync-status ack (JSON {} body), then GET /orders/:id
+  /// replaces the local copy with backend truth.
   Future<void> syncOrder(String id) async {
     if (_demoMode) return;
-    await _ref.read(apiClientProvider).syncOrderStatus(id);
+    Provider? provider;
+    for (final o in state.orders) {
+      if (o.id == id) provider = o.provider;
+    }
+    final api = _ref.read(apiClientProvider);
+    if (provider == Provider.deliveroo) {
+      await api.sendSyncStatus(id, emptyBody: true);
+    }
+    final fresh = await api.fetchOrder(id);
+    if (mounted) _updateOrder(id, (_) => fresh);
     refresh();
   }
 
-  /// Récupérer les commandes manquées: sync-orders recovery +
-  /// poll. Returns recovered count for the toast. Demo simulates
-  /// one recovered order arriving on the board.
-  Future<int> recoverOrders() async {
+  /// Commandes Actualiser: refetch the orders list only.
+  /// sync-orders is platform-admin only — never from the tablet.
+  /// Demo simulates one new order arriving.
+  Future<int> refreshOrders() async {
     if (_demoMode) {
       addDemoOrder();
       return 1;
     }
-    final recovered = await _ref.read(apiClientProvider).recoverOrders();
+    final before = state.orders.length;
     refresh();
-    return recovered;
+    return before;
   }
 
   Future<void> markReady(String id) {
@@ -1034,10 +1055,14 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   }
 
   Future<void> markHandoff(String id) {
+    Provider? provider;
+    for (final o in state.orders) {
+      if (o.id == id) provider = o.provider;
+    }
     _updateOrder(id, (o) => o.copyWith(status: OrderStatus.terminee));
     return _runRemote(
       'remise au livreur',
-      () => _ref.read(apiClientProvider).handoffOrder(id),
+      () => _ref.read(apiClientProvider).handoffOrder(id, provider: provider),
     );
   }
 
@@ -1267,7 +1292,8 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
     final ref = _ref;
     if (ref == null || _demo) return;
     try {
-      final brands = await ref.read(apiClientProvider).fetchBrands();
+      final brands = await ref.read(apiClientProvider).fetchBrands(
+          accountId: ref.read(settingsProvider).accountId);
       if (!mounted || _demo || brands.isEmpty) return;
       _fromBackend = true;
       state = brands;
@@ -1339,7 +1365,8 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
       if (_pauseRemote != null) {
         await _pauseRemote(id, !open);
       } else {
-        await _ref!.read(apiClientProvider).setBrandPaused(id, !open);
+        await _ref!.read(apiClientProvider)
+            .setBrandPaused(id, !open, stores: brand.stores);
       }
       return null;
     } catch (e) {
@@ -1399,7 +1426,8 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
       if (_storeRemote != null) {
         await _storeRemote(storeId, open);
       } else {
-        await _ref!.read(apiClientProvider).setStoreOpen(storeId, open);
+        await _ref!.read(apiClientProvider)
+            .setStoreOpen(storeId, open, store: target);
       }
       return null;
     } catch (e) {

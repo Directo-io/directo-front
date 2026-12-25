@@ -125,7 +125,10 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
               courier == null
                   ? 'Livreur en attente d\'attribution'
                   : eta == null
@@ -138,6 +141,27 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
                 fontWeight: FontWeight.w700,
                 color: DirectoColors.ink,
               ),
+                ),
+                if (order?.courierStatusLabel != null) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: DirectoColors.warnBg,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      order!.courierStatusLabel!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: DirectoColors.warnText,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           if (order != null) ...<Widget>[

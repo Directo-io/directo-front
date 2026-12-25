@@ -85,13 +85,26 @@ class DirectoApiClient {
         .toList();
   }
 
-  /// POST /orders/:id/accept with {prepMinutes}.
+  /// POST /orders/:id/accept — verified body {prepTimeSeconds}
+  /// (DirectoBack schema; prepMinutes was silently ignored).
   Future<void> acceptOrder(String id, int prepMinutes) async {
     await _send(() => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/accept'),
           headers: _headers,
-          body: jsonEncode({'prepMinutes': prepMinutes}),
+          body: jsonEncode({'prepTimeSeconds': prepMinutes * 60}),
         ));
+  }
+
+  /// GET /orders/:id — verified tenant-scoped order detail.
+  Future<KitchenOrder> fetchOrder(String id) async {
+    final decoded = await _send(() => _client.get(
+          _uri('/orders/${Uri.encodeComponent(id)}'),
+          headers: _headers,
+        ));
+    if (decoded is Map) {
+      return parseOrder(decoded.cast<String, dynamic>());
+    }
+    throw const ApiException('Réponse serveur inattendue (commande)');
   }
 
   /// POST /orders/:id/reject with {reason}.
@@ -133,53 +146,54 @@ class DirectoApiClient {
 
   /// Deliveroo prep stage update (rider timing).
   /// POST /orders/:id/prep-stage with {stage: PrepStage.apiValue}.
-  Future<void> setPrepStage(String id, PrepStage stage) async {
+  Future<void> setPrepStage(String id, PrepStage stage, {int? delay}) async {
     await _send(() => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/prep-stage'),
           headers: _headers,
-          body: jsonEncode({'stage': stage.apiValue}),
+          body: jsonEncode({'stage': stage.apiValue, if (delay != null) 'delay': delay}),
         ));
   }
 
-  /// Re-sync one order's status from the provider.
-  /// POST /orders/:id/sync-status (DirectoBack).
-  Future<void> syncOrderStatus(String id) async {
+  /// Deliveroo sync acknowledgement — NOT a status refresh.
+  /// Verified: POST /orders/:id/sync-status
+  /// {status: succeeded|failed, reason?, notes?} tells Deliveroo
+  /// the POS synced the order. Refresh uses [fetchOrder].
+  Future<void> sendSyncStatus(String id,
+      {bool succeeded = true,
+      String? reason,
+      String? notes,
+      bool emptyBody = false}) async {
     await _send(() => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/sync-status'),
           headers: _headers,
-          body: jsonEncode(const <String, dynamic>{}),
+          // Always a JSON body ({} minimum), never empty.
+          body: jsonEncode(emptyBody
+              ? const <String, dynamic>{}
+              : {
+                  'status': succeeded ? 'succeeded' : 'failed',
+                  if (reason != null) 'reason': reason,
+                  if (notes != null) 'notes': notes,
+                }),
         ));
   }
 
-  /// Recover missed Uber orders (tablet was off / webhook lost).
-  /// POST /uber/stores/sync-orders; returns recovered count when
-  /// the backend reports one (recovered/imported/count/orders).
-  Future<int> recoverOrders() async {
-    final decoded = await _send(() => _client.post(
-          _uri('/uber/stores/sync-orders'),
-          headers: _headers,
-          body: jsonEncode(const <String, dynamic>{}),
-        ));
-    if (decoded is Map) {
-      for (final key in const ['recovered', 'imported', 'count', 'created']) {
-        final value = _int(decoded[key]);
-        if (value != null) return value;
-      }
-      final orders = decoded['orders'];
-      if (orders is List) return orders.length;
-    }
-    if (decoded is List) return decoded.length;
-    return 0;
-  }
+  // NOTE: POST /uber/stores/sync-orders is platform-admin only
+  // (Astra, agent-chat) — deliberately NOT called from the
+  // restaurant tablet. Commandes Actualiser refetches the list.
 
   /// Mark an order handed to the courier.
-  ///
-  /// ASSUMED ENDPOINT: the backend has no handoff route yet. We call
-  /// POST /orders/:id/picked-up; until it exists this will 404 and
-  /// the caller queues/ignores the failure (local state already
-  /// shows the order as terminée). Rename here once the real route
-  /// lands — this is the only place that knows the path.
-  Future<void> handoffOrder(String id) async {
+  /// Deliveroo: verified prep-stage {stage: collected} maps the
+  /// canonical order to picked_up. Uber: no handoff route yet —
+  /// ASSUMED POST /orders/:id/picked-up (404 tolerated by caller).
+  Future<void> handoffOrder(String id, {Provider? provider}) async {
+    if (provider == Provider.deliveroo) {
+      await _send(() => _client.post(
+            _uri('/orders/${Uri.encodeComponent(id)}/prep-stage'),
+            headers: _headers,
+            body: jsonEncode({'stage': 'collected'}),
+          ));
+      return;
+    }
     await _send(() => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/picked-up'),
           headers: _headers,
@@ -191,14 +205,59 @@ class DirectoApiClient {
   // Menu & store status
   // ------------------------------------------------------------------
 
-  /// GET /brands — tenant's brands with location + provider stores.
+  /// Brands + stores for the tablet.
   ///
-  /// ASSUMED ENDPOINT (backend/Astra): body is either a bare list or
-  /// {brands: [...]}, each brand {id, name, open|paused, locationId,
-  /// location:{id,name}, stores:[{id|storeId, provider, open|paused,
-  /// externalId}]}. Caller falls back to brands derived from orders
-  /// when this 404s/fails, so the tablet never blanks.
-  Future<List<Brand>> fetchBrands() async {
+  /// Verified DirectoBack (owner/admin): GET
+  /// /owner/accounts/:accountId/brands and .../stores (stores carry
+  /// brandId/provider/displayName/locationLabel/status; external
+  /// provider ids are NOT exposed). Needs [accountId] from
+  /// Réglages until a /me endpoint exists (pending Astra).
+  /// Without accountId, falls back to ASSUMED GET /brands.
+  Future<List<Brand>> fetchBrands({String? accountId}) async {
+    final account = accountId?.trim() ?? '';
+    if (account.isEmpty) return _fetchBrandsAssumed();
+    final brandsRaw = await _send(() => _client.get(
+          _uri('/owner/accounts/${Uri.encodeComponent(account)}/brands'),
+          headers: _headers,
+        ));
+    final storesRaw = await _send(() => _client.get(
+          _uri('/owner/accounts/${Uri.encodeComponent(account)}/stores'),
+          headers: _headers,
+        ));
+    List<dynamic> listOf(dynamic v, String key) =>
+        v is List ? v : (v is Map && v[key] is List ? v[key] as List : const []);
+    final storesByBrand = <String, List<BrandStore>>{};
+    for (final raw in listOf(storesRaw, 'stores').whereType<Map>()) {
+      final s = raw.cast<String, dynamic>();
+      final brandId = _string(s['brandId'])?.trim() ?? '';
+      final storeId = _string(s['id'] ?? s['storeId'])?.trim() ?? '';
+      if (brandId.isEmpty || storeId.isEmpty) continue;
+      storesByBrand.putIfAbsent(brandId, () => []).add(BrandStore(
+            storeId: storeId,
+            provider: providerFromApi(_string(s['provider']) ?? ''),
+            open: _openOf(s),
+            offline:
+                _string(s['status'])?.toLowerCase().contains('offline') ??
+                    false,
+            externalId: _string(s['externalStoreId'] ?? s['externalId']),
+          ));
+    }
+    return listOf(brandsRaw, 'brands')
+        .whereType<Map>()
+        .map((raw) {
+          final b = raw.cast<String, dynamic>();
+          final brand = parseBrand(b);
+          return brand.copyWith(
+            open: b['active'] is bool ? b['active'] as bool : brand.open,
+            stores: storesByBrand[brand.id] ?? brand.stores,
+          );
+        })
+        .where((brand) => brand.id.isNotEmpty)
+        .toList();
+  }
+
+  /// ASSUMED GET /brands fallback (no accountId configured).
+  Future<List<Brand>> _fetchBrandsAssumed() async {
     final decoded = await _send(() => _client.get(
           _uri('/brands'),
           headers: _headers,
@@ -218,23 +277,55 @@ class DirectoApiClient {
         .toList();
   }
 
-  /// Pause/reopen one brand (all its provider stores).
-  ///
-  /// ASSUMED ENDPOINT: POST /brands/:id/pause with {paused: bool}.
-  /// Tenant-scoped on the backend; tablet is optimistic + rollback.
-  Future<void> setBrandPaused(String brandId, bool paused) async {
+  /// Pause/reopen one brand = fan-out to its stores.
+  /// Uber stores with a known external id use the verified
+  /// POST /uber/delivery/store/:id/update-store-status
+  /// {status: ONLINE|PAUSED} — note DirectoBack currently gates
+  /// /uber/* to platform admins, so owner tokens get 403 until
+  /// Astra adds an owner-scoped pause route (pending).
+  /// Deliveroo has no pause route yet. Stores without a verified
+  /// route fall back to ASSUMED POST /brands/:id/pause {paused}.
+  Future<void> setBrandPaused(String brandId, bool paused,
+      {List<BrandStore> stores = const []}) async {
+    var usedVerified = false;
+    for (final store in stores) {
+      if (store.provider == Provider.uberEats &&
+          (store.externalId?.isNotEmpty ?? false)) {
+        await setUberStoreStatus(store.externalId!, open: !paused);
+        usedVerified = true;
+      }
+    }
+    if (!usedVerified) {
+      await _send(() => _client.post(
+            _uri('/brands/${Uri.encodeComponent(brandId)}/pause'),
+            headers: _headers,
+            body: jsonEncode({'paused': paused}),
+          ));
+    }
+  }
+
+  /// Verified Uber store pause (admin-gated today, see above).
+  Future<void> setUberStoreStatus(String externalStoreId,
+      {required bool open}) async {
     await _send(() => _client.post(
-          _uri('/brands/${Uri.encodeComponent(brandId)}/pause'),
+          _uri('/uber/delivery/store/'
+              '${Uri.encodeComponent(externalStoreId)}/update-store-status'),
           headers: _headers,
-          body: jsonEncode({'paused': paused}),
+          body: jsonEncode({'status': open ? 'ONLINE' : 'PAUSED'}),
         ));
   }
 
-  /// Open/pause ONE provider store (brand x provider), scoped by
-  /// backend store id — never the whole platform.
-  ///
-  /// ASSUMED ENDPOINT: POST /stores/:storeId/status with {open}.
-  Future<void> setStoreOpen(String storeId, bool open) async {
+  /// Open/pause ONE provider store. Uber + external id -> verified
+  /// update-store-status; otherwise ASSUMED
+  /// POST /stores/:storeId/status {open} (pending Astra).
+  Future<void> setStoreOpen(String storeId, bool open,
+      {BrandStore? store}) async {
+    if (store != null &&
+        store.provider == Provider.uberEats &&
+        (store.externalId?.isNotEmpty ?? false)) {
+      await setUberStoreStatus(store.externalId!, open: open);
+      return;
+    }
     await _send(() => _client.post(
           _uri('/stores/${Uri.encodeComponent(storeId)}/status'),
           headers: _headers,
@@ -242,11 +333,15 @@ class DirectoApiClient {
         ));
   }
 
-  /// Toggle one dish's availability ("86" it / bring it back),
-  /// with brand/store context so the backend scopes it correctly.
-  ///
-  /// ASSUMED ENDPOINT: PATCH /menu/items/:id/availability with
-  /// {available, brandId?, storeId?}.
+  /// Toggle one dish's availability ("86").
+  /// ASSUMED unified endpoint PATCH /menu/items/:id/availability
+  /// {available, brandId?, storeId?} — pending Astra. Verified
+  /// provider routes exist but are admin-gated and need ids the
+  /// tablet does not hold: Uber POST
+  /// /uber/eats/stores/:storeId/menus/items/:itemId (payload =
+  /// Uber item object), Deliveroo POST
+  /// /deliveroo/menu/brands/:brandId/menus/:menuId/
+  /// item-unavailabilities/:siteId {item_unavailabilities:[...]}.
   Future<void> setMenuAvailability(
     String itemId,
     bool available, {
@@ -264,12 +359,8 @@ class DirectoApiClient {
         ));
   }
 
-  /// Open/pause a whole provider channel for this tenant.
-  /// Legacy fallback only, used when no store ids are known yet.
-  ///
-  /// ASSUMED ENDPOINT: POST /stores/:provider/status with {open},
-  /// where :provider is [ProviderX.apiValue] ("uber"/"deliveroo").
-  /// Prefer [setStoreOpen] / [setBrandPaused] (scoped).
+  /// Legacy provider-wide pause. ASSUMED, pending Astra —
+  /// prefer per-store pause.
   Future<void> setProviderOpen(Provider provider, bool open) async {
     await _send(() => _client.post(
           _uri('/stores/${provider.apiValue}/status'),
@@ -412,7 +503,7 @@ class DirectoApiClient {
     final id = _string(json['id'] ?? json['_id']) ?? '';
     final items = _parseItems(json['items']);
     final totalCents = _int(json['totalCents']) ??
-        _eurosToCents(json['total']) ??
+        _eurosToCents(json['total'] ?? json['totalAmount']) ??
         items.fold<int>(0, (sum, item) => sum + item.lineTotalCents);
     final receivedAt =
         _date(json['receivedAt'] ?? json['createdAt']) ?? DateTime.now();
@@ -420,27 +511,35 @@ class DirectoApiClient {
     return KitchenOrder(
       id: id,
       displayNumber: _displayNumber(
-        json['displayNumber'] ?? json['orderNumber'] ?? json['number'],
+        json['displayNumber'] ?? json['displayId'] ?? json['orderNumber'] ?? json['number'],
         fallbackId: id,
       ),
       provider: providerFromApi(
         _string(json['provider'] ?? json['source'] ?? json['channel']) ?? '',
       ),
-      status: orderStatusFromApi(_string(json['status']) ?? ''),
+      status: orderStatusFromApi(
+          _string(json['canonicalStatus'] ?? json['status']) ?? ''),
       customerName:
           _personName(json['customerName'], json['customer']) ?? 'Client',
-      courierName: _personName(json['courierName'], json['courier']),
-      courierEtaMinutes: _int(json['courierEtaMinutes'] ?? json['etaMinutes']),
+      courierName: _personName(json['courierName'], json['courier']) ??
+          (json['courierInfo'] is Map
+              ? _personName(null, json['courierInfo'])
+              : null),
+      courierEtaMinutes: _int(json['courierEtaMinutes'] ?? json['etaMinutes']) ??
+          (json['courierInfo'] is Map
+              ? _int((json['courierInfo'] as Map)['etaMinutes'])
+              : null),
+      uberCourierStatus: _string(json['uberCourierStatus']),
       items: items,
       totalCents: totalCents,
       currency: _string(json['currency']) ?? 'EUR',
       receivedAt: receivedAt,
       promisedAt: _date(
-        json['promisedAt'] ?? json['readyAt'] ?? json['expectedReadyAt'],
+        json['promisedAt'] ?? json['prepareFor'] ?? json['readyAt'] ?? json['expectedReadyAt'],
       ),
-      prepMinutes: _int(json['prepMinutes']) ?? 15,
+      prepMinutes: _int(json['prepMinutes'] ?? json['prepTimeMinutes']) ?? 15,
       note: _string(
-        json['note'] ?? json['notes'] ?? json['specialInstructions'],
+        json['note'] ?? json['orderNotes'] ?? json['notes'] ?? json['specialInstructions'],
       ),
       customerPhone: _string(
         json['customerPhone'] ?? json['phone'] ?? json['customer_phone'],
@@ -456,9 +555,10 @@ class DirectoApiClient {
       storeId: _nestedId(json, 'store', const ['storeId', 'store_id']),
       locationId:
           _nestedId(json, 'location', const ['locationId', 'location_id']),
-      prepStage: prepStageFromApi(
-        _string(json['prepStage'] ?? json['prep_stage'] ?? json['stage']),
-      ),
+      prepStage: prepStageFromApi(_string(json['prepStage'] ??
+          json['prep_stage'] ??
+          json['stage'] ??
+          json['providerStatus'])),
     );
   }
 
@@ -540,9 +640,9 @@ class DirectoApiClient {
                           ?.toLowerCase()
                           .contains('offline') ??
                       false,
-                  externalId: _string(
-                    store['externalId'] ?? store['external_id'],
-                  ),
+                  externalId: _string(store['externalId'] ??
+                      store['external_id'] ??
+                      store['externalStoreId']),
                 );
               })
               .where((store) => store.storeId.isNotEmpty)

@@ -12,6 +12,23 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **1.3.3** — Wired to the verified DirectoBack contract
+  (see CONTRACT.md): accept sends {prepTimeSeconds} (prepMinutes
+  was ignored), Deliveroo prep-stage enum fixed
+  (ready_for_collection_soon, was invalid "packaging"), drawer
+  Actualiser = GET /orders/:id (sync-status is a Deliveroo ack,
+  not a refresh), recover parses syncedCount, brands/stores from
+  owner routes (accountId in Réglages), Uber pause via verified
+  update-store-status when external id known, Deliveroo handoff =
+  prep-stage collected, canonical order fields parsed
+  (displayId/totalAmount/prepTimeMinutes/orderNotes/prepareFor/
+  providerStatus). Pending Astra: owner-scoped pause + 86, /me,
+  refunds, Uber handoff (CONTRACT.md). Contract tests added.
+  Astra confirmations applied: 4-stage Deliveroo selector,
+  canonicalStatus kitchen progress + separate uberCourierStatus
+  chip, sync-orders removed from tablet Actualiser (admin-only;
+  refresh = list refetch), per-order sync-status ack kept.
+  Screenshots-only iteration, no APK.
 - **1.3.2** — Commandes decluttered per Youssef: brand filter chips
   row ("Toutes les marques" + per-brand) removed (Historique keeps
   its brand filter; brand chip on each order row unchanged);

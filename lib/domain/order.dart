@@ -33,17 +33,23 @@ Provider providerFromApi(String raw) => raw.toLowerCase().contains('deliveroo')
 
 /// Deliveroo preparation stage (rider timing). Backend enum
 /// values sent to POST /orders/:id/prep-stage as {stage: apiValue}.
-enum PrepStage { enPreparation, emballage }
+/// Verified DirectoBack enum: in_kitchen | ready_for_collection_soon |
+/// ready_for_collection | collected (ready/collected via ready/handoff).
+enum PrepStage { enPreparation, emballage, preteRecuperation, recuperee }
 
 extension PrepStageX on PrepStage {
   String get label => switch (this) {
-        PrepStage.enPreparation => 'En préparation',
-        PrepStage.emballage => 'Emballage',
+        PrepStage.enPreparation => 'En cuisine',
+        PrepStage.emballage => 'Bientôt prête',
+        PrepStage.preteRecuperation => 'Prête à récupérer',
+        PrepStage.recuperee => 'Récupérée',
       };
 
   String get apiValue => switch (this) {
         PrepStage.enPreparation => 'in_kitchen',
-        PrepStage.emballage => 'packaging',
+        PrepStage.emballage => 'ready_for_collection_soon',
+        PrepStage.preteRecuperation => 'ready_for_collection',
+        PrepStage.recuperee => 'collected',
       };
 }
 
@@ -53,10 +59,15 @@ PrepStage? prepStageFromApi(String? raw) {
     case 'en_preparation':
     case 'preparing':
       return PrepStage.enPreparation;
+    case 'ready_for_collection_soon':
     case 'packaging':
     case 'emballage':
     case 'packing':
       return PrepStage.emballage;
+    case 'ready_for_collection':
+      return PrepStage.preteRecuperation;
+    case 'collected':
+      return PrepStage.recuperee;
     default:
       return null;
   }
@@ -100,7 +111,6 @@ OrderStatus orderStatusFromApi(String raw) {
       return OrderStatus.prete;
     case 'picked_up':
     case 'delivered':
-    case 'completed':
       return OrderStatus.terminee;
     case 'rejected':
     case 'denied':
@@ -208,6 +218,7 @@ class KitchenOrder {
     required this.receivedAt,
     this.courierName,
     this.courierEtaMinutes,
+    this.uberCourierStatus,
     this.currency = 'EUR',
     this.promisedAt,
     this.prepMinutes = 15,
@@ -239,6 +250,23 @@ class KitchenOrder {
 
   /// Courier ETA in minutes, when the platform provides it.
   final int? courierEtaMinutes;
+
+  /// Uber courier lifecycle (PR #2), separate from kitchen
+  /// progress: never infer delivery/kitchen state from it.
+  final String? uberCourierStatus;
+
+  String? get courierStatusLabel {
+    final raw = uberCourierStatus?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return switch (raw.toLowerCase()) {
+      'assigned' || 'courier_assigned' => 'Livreur assigné',
+      'en_route' || 'arriving' || 'nearby' => 'Livreur en route',
+      'arrived' => 'Livreur arrivé',
+      'picked_up' || 'collected' => 'Récupérée par le livreur',
+      'delivered' => 'Livrée',
+      _ => 'Livreur : $raw',
+    };
+  }
 
   final List<OrderItem> items;
 
@@ -359,6 +387,7 @@ class KitchenOrder {
       courierEtaMinutes: identical(courierEtaMinutes, _unset)
           ? this.courierEtaMinutes
           : courierEtaMinutes as int?,
+      uberCourierStatus: uberCourierStatus,
       items: items,
       totalCents: totalCents,
       currency: currency,

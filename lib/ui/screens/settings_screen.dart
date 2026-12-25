@@ -1047,6 +1047,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
   late final TextEditingController _nameController;
   late final TextEditingController _baseUrlController;
   late final TextEditingController _tokenController;
+  late final TextEditingController _accountController;
   late bool _demoMode;
   late bool _soundOn;
   bool _tokenVisible = false;
@@ -1058,6 +1059,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
     _nameController = TextEditingController(text: settings.restaurantName);
     _baseUrlController = TextEditingController(text: settings.baseUrl);
     _tokenController = TextEditingController(text: settings.token ?? '');
+    _accountController = TextEditingController(text: settings.accountId);
     _demoMode = settings.demoMode;
     _soundOn = settings.soundOn;
   }
@@ -1067,6 +1069,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
     _nameController.dispose();
     _baseUrlController.dispose();
     _tokenController.dispose();
+    _accountController.dispose();
     super.dispose();
   }
 
@@ -1076,6 +1079,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
           baseUrl: _baseUrlController.text.trim(),
           token: token.isEmpty ? null : token,
           clearToken: token.isEmpty,
+          accountId: _accountController.text.trim(),
           restaurantName: _nameController.text.trim(),
           demoMode: _demoMode,
           soundOn: _soundOn,
@@ -1149,6 +1153,19 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                         color: DirectoColors.secondary,
                       ),
                     ),
+                  ),
+                  style: _fieldStyle,
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _accountController,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Identifiant du compte Directo (accountId)',
+                    hintText: 'Fourni par Directo — marques et magasins',
+                    prefixIcon: Icon(Icons.badge_outlined,
+                        color: DirectoColors.faint),
                   ),
                   style: _fieldStyle,
                 ),
@@ -1352,7 +1369,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const SizedBox(height: 28),
                 Center(
                   child: Text(
-                    'Directo · Version 1.3.2'
+                    'Directo · Version 1.3.3'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: const TextStyle(
                       fontSize: 13,

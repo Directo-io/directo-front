@@ -219,7 +219,7 @@ class _AvatarMenu extends ConsumerWidget {
         const PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 1.3.2',
+            'Directo · Version 1.3.3',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
