@@ -268,10 +268,102 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
               ],
             ),
           ),
+        const SizedBox(height: 26),
+        const Text(
+          'MAGASINS PAR MARQUE',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.9,
+            color: DirectoColors.faint,
+          ),
+        ),
+        const SizedBox(height: 4),
+        for (final brand in brands)
+          if (_brandId == null || _brandId == brand.id) ...<Widget>[
+            Padding(
+              padding: const EdgeInsets.only(top: 14, bottom: 2),
+              child: Row(
+                children: <Widget>[
+                  BrandChip(label: brand.shortName, brandId: brand.id),
+                  const SizedBox(width: 10),
+                  Text(
+                    brand.open ? 'Marque ouverte' : 'Marque en pause',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: brand.open
+                          ? DirectoColors.statusPreteText
+                          : const Color(0xFFB45309),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (brand.stores.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  'Aucun magasin lié pour cette marque.',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: DirectoColors.faint,
+                  ),
+                ),
+              ),
+            for (final store in brand.stores)
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: const BoxDecoration(
+                  border:
+                      Border(bottom: BorderSide(color: DirectoColors.border)),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    ProviderBadge(provider: store.provider, dimmed: !store.open),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(
+                        '${brand.shortName} · ${store.provider.label}',
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: DirectoColors.ink,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      store.open ? 'Ouvert' : 'En pause',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: store.open
+                            ? DirectoColors.statusPreteText
+                            : const Color(0xFFB45309),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Switch(
+                      value: store.open,
+                      onChanged: (open) async {
+                        final error = await ref
+                            .read(brandsProvider.notifier)
+                            .setStoreOpen(brand.id, store.storeId, open);
+                        if (error != null && context.mounted) {
+                          showSnack(context, error);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+          ],
         const SizedBox(height: 18),
         const Text(
           'La pause par marque se règle depuis le bouton PAUSE. '
-          'Ici, vous coupez ou rouvrez une plateforme entière.',
+          'Ici, chaque magasin (marque × plateforme) se coupe '
+          'individuellement, sans toucher aux autres.',
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -1004,6 +1096,8 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                const _AccountSection(),
+                const Divider(height: 40, color: DirectoColors.border),
                 TextField(
                   controller: _nameController,
                   textInputAction: TextInputAction.next,
@@ -1158,6 +1252,20 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                         label: const Text('Nouvelle commande démo'),
                       ),
                       OutlinedButton.icon(
+                        onPressed: () {
+                          ref
+                              .read(brandsProvider.notifier)
+                              .simulateStoreOffline();
+                          showSnack(
+                            context,
+                            'Démo : magasin hors ligne simulé — '
+                            'voir la bannière en haut.',
+                          );
+                        },
+                        icon: const Icon(Icons.cloud_off_outlined, size: 18),
+                        label: const Text('Simuler magasin hors ligne'),
+                      ),
+                      OutlinedButton.icon(
                         onPressed: () =>
                             notifier.setRushMode(!settings.rushMode),
                         icon: const Icon(Icons.whatshot_outlined, size: 18),
@@ -1176,6 +1284,8 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const _StorefrontSection(),
                 const Divider(height: 40, color: DirectoColors.border),
                 const _BackgroundSection(),
+                const Divider(height: 40, color: DirectoColors.border),
+                const _SupplierSection(),
                 const Divider(height: 40, color: DirectoColors.border),
                 const _BientotSection(),
                 const Divider(height: 40, color: DirectoColors.border),
@@ -1241,7 +1351,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const SizedBox(height: 28),
                 Center(
                   child: Text(
-                    'Directo · Version 1.1.0'
+                    'Directo · Version 1.3.0'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: const TextStyle(
                       fontSize: 13,
@@ -1512,9 +1622,8 @@ class _BrandTonesSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
     final brands = ref.watch(brandsProvider);
-    final notifier = ref.read(settingsProvider.notifier);
+    final notifier = ref.read(brandsProvider.notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -1569,9 +1678,9 @@ class _BrandTonesSection extends ConsumerWidget {
                 for (var tone = 0; tone < 3; tone++) ...<Widget>[
                   ChoiceChip(
                     label: Text(AlertService.toneLabels[tone]),
-                    selected: settings.toneForBrand(brand.name) == tone,
+                    selected: brand.tone == tone,
                     onSelected: (_) {
-                      notifier.setBrandTone(brand.name, tone);
+                      notifier.setTone(brand.id, tone);
                       ref.read(alertServiceProvider).playBurst(tone: tone);
                     },
                   ),
@@ -1797,6 +1906,312 @@ class _BientotSection extends StatelessWidget {
               ],
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Compte: tenant/restaurant, locations, brands (rename in demo).
+/// Structure is multi-location ready even with one demo location.
+class _AccountSection extends ConsumerWidget {
+  const _AccountSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final brands = ref.watch(brandsProvider);
+    final notifier = ref.read(brandsProvider.notifier);
+    final locations = notifier.locations;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const Row(
+          children: <Widget>[
+            Icon(Icons.account_circle_outlined,
+                color: DirectoColors.secondary, size: 24),
+            SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                'Compte',
+                style: TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                  color: DirectoColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _AccountRow(
+          label: 'Restaurant / compte',
+          value: settings.restaurantName,
+        ),
+        _AccountRow(
+          label: 'Mode',
+          value: settings.demoMode
+              ? 'Démo (données simulées)'
+              : 'Production · ${settings.baseUrl}',
+        ),
+        _AccountRow(
+          label: 'Marques',
+          value: '${brands.length} marque${brands.length > 1 ? 's' : ''} · '
+              '${brands.fold<int>(0, (sum, b) => sum + b.stores.length)} magasins',
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          'EMPLACEMENTS',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.9,
+            color: DirectoColors.faint,
+          ),
+        ),
+        for (final location in locations)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.location_on_outlined,
+                color: DirectoColors.terracotta),
+            title: Text(
+              location.name,
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: DirectoColors.ink,
+              ),
+            ),
+            subtitle: Text(
+              '${brands.where((b) => b.locationId == location.id).length} '
+              'marque(s) sur cet emplacement',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: DirectoColors.secondary,
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
+        const Text(
+          'MARQUES',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.9,
+            color: DirectoColors.faint,
+          ),
+        ),
+        for (final brand in brands)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: BrandChip(label: brand.shortName, brandId: brand.id),
+            title: Text(
+              brand.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: DirectoColors.ink,
+              ),
+            ),
+            subtitle: Text(
+              '${brand.stores.map((s) => s.provider.label).join(' · ')}'
+              '${brand.open ? '' : ' · en pause'}',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: DirectoColors.secondary,
+              ),
+            ),
+            trailing: settings.demoMode
+                ? IconButton(
+                    tooltip: 'Renommer la marque (démo)',
+                    icon: const Icon(Icons.edit_outlined,
+                        color: DirectoColors.secondary),
+                    onPressed: () => _renameBrand(context, ref, brand),
+                  )
+                : null,
+          ),
+        if (!settings.demoMode)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'En production, les marques viennent du serveur '
+              '(GET /brands) et se renomment côté DirectoBack.',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                height: 1.45,
+                color: DirectoColors.secondary,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _renameBrand(
+    BuildContext context,
+    WidgetRef ref,
+    Brand brand,
+  ) async {
+    final controller = TextEditingController(text: brand.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Renommer la marque'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Nom de la marque'),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name != null && name.isNotEmpty) {
+      ref.read(brandsProvider.notifier).rename(brand.id, name);
+      if (context.mounted) showSnack(context, 'Marque renommée : $name');
+    }
+  }
+}
+
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 190,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: DirectoColors.secondary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: DirectoColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Supplier order cut-off reminder: banner 60 min before cut-off.
+class _SupplierSection extends ConsumerStatefulWidget {
+  const _SupplierSection();
+
+  @override
+  ConsumerState<_SupplierSection> createState() => _SupplierSectionState();
+}
+
+class _SupplierSectionState extends ConsumerState<_SupplierSection> {
+  late final TextEditingController _nameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController =
+        TextEditingController(text: ref.read(settingsProvider).supplierName);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _SwitchRow(
+          icon: Icons.local_shipping_outlined,
+          title: 'Rappel commande fournisseur',
+          subtitle:
+              'Bannière 1 h avant l\'heure de clôture des commandes '
+              '(ex. viande, légumes) pour ne jamais rater le créneau.',
+          value: settings.supplierReminder,
+          onChanged: notifier.setSupplierReminder,
+        ),
+        if (settings.supplierReminder) ...<Widget>[
+          const SizedBox(height: 14),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Fournisseur',
+                    hintText: 'Ex. Boucherie Martin',
+                  ),
+                  onSubmitted: (value) => notifier.setSupplier(name: value),
+                ),
+              ),
+              const SizedBox(width: 14),
+              SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    notifier.setSupplier(name: _nameController.text);
+                    final parts = settings.supplierCutoff.split(':');
+                    final picked = await showTimePicker(
+                      context: context,
+                      initialTime: TimeOfDay(
+                        hour: int.tryParse(parts.first) ?? 16,
+                        minute:
+                            parts.length > 1 ? int.tryParse(parts[1]) ?? 0 : 0,
+                      ),
+                    );
+                    if (picked != null) {
+                      notifier.setSupplier(
+                        cutoff:
+                            '${picked.hour.toString().padLeft(2, '0')}:'
+                            '${picked.minute.toString().padLeft(2, '0')}',
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.schedule_outlined),
+                  label: Text('Clôture ${settings.supplierCutoff}'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }

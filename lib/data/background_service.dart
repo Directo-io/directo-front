@@ -82,8 +82,9 @@ abstract final class BackgroundService {
         order.items.map((i) => '${i.quantity}× ${i.name}').join(', ');
     try {
       await _channel.invokeMethod<void>('notifyNewOrder', <String, dynamic>{
-        'title':
-            'Nouvelle commande ${order.displayNumber} · ${order.provider.label}',
+        'title': 'Nouvelle commande ${order.displayNumber} · '
+            '${order.provider.label}'
+            '${order.brandLabel.isEmpty ? '' : ' · ${order.brandLabel}'}',
         'body':
             '${order.customerName} · $summary · ${formatCents(order.totalCents)}',
         'id': order.id.hashCode,

@@ -214,7 +214,7 @@ class _AvatarMenu extends ConsumerWidget {
         const PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 1.1.0',
+            'Directo · Version 1.3.0',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
@@ -351,7 +351,12 @@ class _PauseModalState extends ConsumerState<_PauseModal> {
           SizedBox(
             height: 56,
             child: OutlinedButton.icon(
-              onPressed: () => notifier.setAllOpen(!allOpen),
+              onPressed: () async {
+                final error = await notifier.setAllOpen(!allOpen);
+                if (error != null && context.mounted) {
+                  showSnack(context, error);
+                }
+              },
               icon: Icon(
                 allOpen
                     ? Icons.pause_circle_outline
@@ -388,7 +393,13 @@ class _PauseModalState extends ConsumerState<_PauseModal> {
                   for (final brand in visible)
                     _BrandRow(
                       brand: brand,
-                      onToggle: () => notifier.setOpen(brand.id, !brand.open),
+                      onToggle: () async {
+                        final error =
+                            await notifier.setOpen(brand.id, !brand.open);
+                        if (error != null && context.mounted) {
+                          showSnack(context, error);
+                        }
+                      },
                     ),
                   if (visible.isEmpty)
                     const Padding(
@@ -443,15 +454,36 @@ class _BrandRow extends StatelessWidget {
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              brand.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w700,
-                color: DirectoColors.ink,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  brand.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                    color: DirectoColors.ink,
+                  ),
+                ),
+                if (brand.stores.isNotEmpty)
+                  Text(
+                    brand.stores
+                        .map((store) =>
+                            '${store.provider.label}'
+                            '${store.open ? '' : ' (pause)'}')
+                        .join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: DirectoColors.faint,
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(width: 12),

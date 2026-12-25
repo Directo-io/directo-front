@@ -95,3 +95,72 @@ class StatusPill extends StatelessWidget {
     );
   }
 }
+
+/// Stable dot color per brand id/name.
+Color brandDotColor(String key) {
+  const palette = BrandChip._palette;
+  var hash = 0;
+  for (final unit in key.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  return palette[hash % palette.length];
+}
+
+/// Brand tag: colored dot (stable per brand) + short brand name.
+/// Staff must know WHICH storefront an order belongs to at a
+/// glance — multi-brand kitchens cook different menus per brand.
+class BrandChip extends StatelessWidget {
+  const BrandChip({super.key, required this.label, this.brandId});
+
+  /// Short brand name (already stripped of location suffix).
+  final String label;
+  final String? brandId;
+
+  static const List<Color> _palette = [
+    Color(0xFFFF5027),
+    Color(0xFF7C3AED),
+    Color(0xFF0E7490),
+    Color(0xFFB45309),
+    Color(0xFF15803D),
+    Color(0xFFBE185D),
+  ];
+
+  Color get _dot => brandDotColor(brandId ?? label);
+
+  @override
+  Widget build(BuildContext context) {
+    if (label.trim().isEmpty) return const SizedBox.shrink();
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 128),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: DirectoColors.panel,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: DirectoColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: _dot),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: DirectoColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

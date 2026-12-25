@@ -185,6 +185,9 @@ class KitchenOrder {
     this.deliveryPin,
     this.customerOrderCount,
     this.brandName = '',
+    this.brandId,
+    this.storeId,
+    this.locationId,
     this.readyAt,
     this.scheduledFor,
   });
@@ -238,6 +241,33 @@ class KitchenOrder {
   /// Brand / virtual restaurant the order came through
   /// (multi-brand kitchens), empty when single-brand/unknown.
   final String brandName;
+
+  /// Backend brand id (multi-brand kitchens). Null when the
+  /// backend only stamps a flat [brandName] or single-brand.
+  final String? brandId;
+
+  /// Backend store id: one brand x provider storefront
+  /// (e.g. Panuozzo on Uber). Null when unknown.
+  final String? storeId;
+
+  /// Backend location (physical kitchen) id. Null when unknown.
+  final String? locationId;
+
+  /// Short brand label for chips: "Tacos & Co — Lyon 7e" -> "Tacos & Co".
+  String get brandLabel {
+    final name = brandName.trim();
+    if (name.isEmpty) return '';
+    return name.split('—').first.trim();
+  }
+
+  /// True when this order belongs to brand [id] (by id when both
+  /// sides know it, else by exact name for legacy flat payloads).
+  bool matchesBrand(String? id, {String? name}) {
+    if (id == null) return true;
+    if (brandId != null) return brandId == id;
+    if (name != null && brandName.isNotEmpty) return brandName == name;
+    return false;
+  }
 
   /// When the order was marked ready (courier-late detection).
   final DateTime? readyAt;
@@ -306,6 +336,9 @@ class KitchenOrder {
       deliveryPin: deliveryPin,
       customerOrderCount: customerOrderCount,
       brandName: brandName,
+      brandId: brandId,
+      storeId: storeId,
+      locationId: locationId,
       readyAt: readyAt ?? this.readyAt,
       scheduledFor: scheduledFor,
     );
@@ -320,6 +353,7 @@ class MenuItem {
     required this.priceCents,
     required this.available,
     this.category = '',
+    this.brandId,
   });
 
   final String id;
@@ -331,6 +365,9 @@ class MenuItem {
 
   final String category;
 
+  /// Brand whose catalog this dish belongs to. Null = shared/legacy.
+  final String? brandId;
+
   MenuItem copyWith({bool? available}) {
     return MenuItem(
       id: id,
@@ -338,14 +375,68 @@ class MenuItem {
       priceCents: priceCents,
       available: available ?? this.available,
       category: category,
+      brandId: brandId,
     );
   }
+}
+
+/// One provider storefront of a [Brand]: brand x provider, with
+/// its own backend store id and open/pause state. Pausing a store
+/// must never pause the brand's other platform, nor other brands
+/// on the same platform.
+class BrandStore {
+  const BrandStore({
+    required this.storeId,
+    required this.provider,
+    this.open = true,
+    this.externalId,
+    this.offline = false,
+  });
+
+  /// Backend store id (DirectoBack stores doc), used in
+  /// POST /stores/:storeId/status.
+  final String storeId;
+  final Provider provider;
+  final bool open;
+
+  /// Provider-side id (Uber store id / Deliveroo site|brand), when known.
+  final String? externalId;
+
+  /// Platform reports the store offline (not a deliberate pause):
+  /// orders silently stop — tablet must alert + offer reopen.
+  final bool offline;
+
+  BrandStore copyWith({bool? open, bool? offline}) => BrandStore(
+        storeId: storeId,
+        provider: provider,
+        open: open ?? this.open,
+        externalId: externalId,
+        offline: offline ?? this.offline,
+      );
+}
+
+/// One physical kitchen / location. A tenant (owner account) can
+/// run several locations; each hosts one or more brands.
+class KitchenLocation {
+  const KitchenLocation({required this.id, required this.name, this.address});
+
+  final String id;
+  final String name;
+  final String? address;
 }
 
 /// One brand (virtual restaurant) operated from the kitchen.
 /// Multi-brand is the RusHour model: several storefronts, one tablet.
 class Brand {
-  const Brand({required this.id, required this.name, this.open = true});
+  const Brand({
+    required this.id,
+    required this.name,
+    this.open = true,
+    this.tone = 1,
+    this.locationId,
+    this.locationName,
+    this.stores = const [],
+  });
 
   final String id;
   final String name;
@@ -353,14 +444,105 @@ class Brand {
   /// False = suspended ("En pause"): no new orders for this brand.
   final bool open;
 
-  Brand copyWith({bool? open}) =>
-      Brand(id: id, name: name, open: open ?? this.open);
+  /// Alert tone: 0 Grave / 1 Classique / 2 Aigu (per-brand sound).
+  final int tone;
+
+  final String? locationId;
+  final String? locationName;
+
+  /// Provider storefronts of this brand (Uber store, Deliveroo site).
+  final List<BrandStore> stores;
+
+  /// "Tacos & Co — Lyon 7e" -> "Tacos & Co" for chips/rows.
+  String get shortName => name.split('—').first.trim();
+
+  BrandStore? storeFor(Provider provider) {
+    for (final store in stores) {
+      if (store.provider == provider) return store;
+    }
+    return null;
+  }
+
+  Brand copyWith({
+    String? name,
+    bool? open,
+    int? tone,
+    List<BrandStore>? stores,
+  }) =>
+      Brand(
+        id: id,
+        name: name ?? this.name,
+        open: open ?? this.open,
+        tone: tone ?? this.tone,
+        locationId: locationId,
+        locationName: locationName,
+        stores: stores ?? this.stores,
+      );
 }
 
-/// Generic demo brands (not a real operator's storefronts).
-const List<Brand> demoBrands = <Brand>[
-  Brand(id: 'tacos-co', name: 'Tacos & Co — Lyon 7e'),
-  Brand(id: 'pizza-napoli', name: 'Pizza Napoli — Lyon 7e'),
-  Brand(id: 'thai-street', name: 'Thai Street — Lyon 7e'),
-  Brand(id: 'burger-house', name: 'Burger House — Lyon 7e'),
+/// Derive a brand list from orders (live fallback when GET /brands
+/// is unavailable): one brand per distinct brandId/brandName seen,
+/// with the stores observed on its orders. Open state unknown ->
+/// open; pause calls still target the real brand/store ids.
+List<Brand> deriveBrandsFromOrders(List<KitchenOrder> orders) {
+  final byKey = <String, Brand>{};
+  for (final order in orders) {
+    final id = order.brandId ??
+        (order.brandName.trim().isEmpty ? null : order.brandName.trim());
+    if (id == null) continue;
+    final existing = byKey[id];
+    final stores = <BrandStore>[...?existing?.stores];
+    final storeId = order.storeId;
+    if (storeId != null && stores.every((s) => s.storeId != storeId)) {
+      stores.add(BrandStore(storeId: storeId, provider: order.provider));
+    }
+    byKey[id] = Brand(
+      id: id,
+      name: order.brandName.trim().isEmpty ? id : order.brandName.trim(),
+      open: existing?.open ?? true,
+      tone: existing?.tone ?? 1,
+      locationId: order.locationId ?? existing?.locationId,
+      stores: stores,
+    );
+  }
+  final brands = byKey.values.toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+  return brands;
+}
+
+/// Demo location: one kitchen, four brands (structure supports many).
+const List<KitchenLocation> demoLocations = <KitchenLocation>[
+  KitchenLocation(
+    id: 'loc-lyon-7e',
+    name: 'Lyon 7e — cuisine centrale',
+    address: 'Lyon 7e',
+  ),
+];
+
+BrandStore _demoStore(String brandId, Provider provider) => BrandStore(
+      storeId: 'demo-$brandId-${provider.apiValue}',
+      provider: provider,
+      externalId: 'demo-ext-$brandId-${provider.apiValue}',
+    );
+
+/// Generic demo brands (not a real operator's storefronts), each
+/// with an Uber + Deliveroo store and its own alert tone.
+final List<Brand> demoBrands = <Brand>[
+  for (final (id, name, tone) in const [
+    ('tacos-co', 'Tacos & Co — Lyon 7e', 1),
+    ('pizza-napoli', 'Pizza Napoli — Lyon 7e', 2),
+    ('thai-street', 'Thai Street — Lyon 7e', 0),
+    ('burger-house', 'Burger House — Lyon 7e', 1),
+  ])
+    Brand(
+      id: id,
+      name: name,
+      tone: tone,
+      locationId: demoLocations.first.id,
+      locationName: demoLocations.first.name,
+      stores: [
+        _demoStore(id, Provider.uberEats),
+        _demoStore(id, Provider.deliveroo),
+      ],
+    ),
 ];

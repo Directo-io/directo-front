@@ -6,7 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme.dart';
 import '../../data/background_service.dart';
 import '../../data/providers.dart';
+import '../../domain/order.dart';
+import '../print_flow.dart';
 import '../strings.dart';
+import 'settings_screen.dart';
 import '../widgets/top_bar.dart';
 import 'history_screen.dart';
 import 'menu_screen.dart';
@@ -32,8 +35,9 @@ class _AppShellState extends ConsumerState<AppShell>
     WidgetsBinding.instance.addObserver(this);
     // Keep listening for orders in background / screen off.
     BackgroundService.start();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _maybeFirstLaunchPrompt();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _maybeOnboarding();
+      await _maybeFirstLaunchPrompt();
     });
   }
 
@@ -93,10 +97,55 @@ class _AppShellState extends ConsumerState<AppShell>
     await BackgroundService.requestIgnoreBatteryOptimizations();
   }
 
+  /// Supplier cut-off reminder text when within 60 min before
+  /// cut-off (or just passed), else null.
+  String? _supplierReminderDue(AppSettings settings) {
+    if (!settings.supplierReminder) return null;
+    final parts = settings.supplierCutoff.split(':');
+    if (parts.length != 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return null;
+    final now = DateTime.now();
+    final cutoff = DateTime(now.year, now.month, now.day, hour, minute);
+    final diff = cutoff.difference(now).inMinutes;
+    if (diff < -30 || diff > 60) return null;
+    final who = settings.supplierName.trim().isEmpty
+        ? 'votre fournisseur'
+        : settings.supplierName.trim();
+    return diff >= 0
+        ? 'Commande fournisseur : plus que $diff min avant la '
+            'clôture ($who, ${settings.supplierCutoff}).'
+        : 'Commande fournisseur : clôture $who dépassée '
+            '(${settings.supplierCutoff}) — vérifiez si la commande '
+            'est partie.';
+  }
+
+  /// First-launch onboarding wizard: restaurant -> marques ->
+  /// imprimante -> test. Skippable, shown once.
+  Future<void> _maybeOnboarding() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('directo.onboardingDone') ?? false) return;
+      await prefs.setBool('directo.onboardingDone', true);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const _OnboardingWizard(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final orders = ref.watch(ordersProvider);
     final settings = ref.watch(settingsProvider);
+    final brandsNotifier = ref.watch(brandsProvider.notifier);
+    final offlineStores = brandsNotifier.offlineStores;
+    final supplierDue = _supplierReminderDue(settings);
     // Never show the offline banner in demo mode.
     final showOffline = !settings.demoMode && !orders.online;
 
@@ -122,6 +171,82 @@ class _AppShellState extends ConsumerState<AppShell>
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (final (brand, store) in offlineStores)
+            Container(
+              width: double.infinity,
+              color: const Color(0xFFB45309),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.cloud_off_outlined,
+                      color: Colors.white, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Magasin hors ligne : ${brand.shortName} sur '
+                      '${store.provider.label} — les commandes sont '
+                      'bloquées côté plateforme.',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    height: 48,
+                    child: FilledButton(
+                      onPressed: () async {
+                        final error = await brandsNotifier.reopenStore(
+                          brand.id,
+                          store.storeId,
+                        );
+                        if (!mounted) return;
+                        showSnack(
+                          context,
+                          error ??
+                              '${brand.shortName} rouvert sur '
+                                  '${store.provider.label}.',
+                        );
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: const Color(0xFFB45309),
+                        textStyle: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      child: const Text('Rouvrir'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (supplierDue != null)
+            Container(
+              width: double.infinity,
+              color: DirectoColors.warnBg,
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.local_shipping_outlined,
+                      color: DirectoColors.warnText, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      supplierDue,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: DirectoColors.warnText,
                       ),
                     ),
                   ),
@@ -222,7 +347,7 @@ class _NavItem extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -268,6 +393,179 @@ class _NavItem extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Onboarding wizard (first launch): restaurant, marques,
+/// imprimante, test. Demo-safe, every step skippable.
+class _OnboardingWizard extends ConsumerStatefulWidget {
+  const _OnboardingWizard();
+
+  @override
+  ConsumerState<_OnboardingWizard> createState() =>
+      _OnboardingWizardState();
+}
+
+class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
+  int _step = 0;
+  late final TextEditingController _nameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: ref.read(settingsProvider).restaurantName,
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final brands = ref.watch(brandsProvider);
+    final settings = ref.watch(settingsProvider);
+    final titles = [
+      'Bienvenue sur Directo',
+      'Vos marques',
+      'Imprimante cuisine',
+      'Testez le flux',
+    ];
+    return AlertDialog(
+      title: Text(titles[_step]),
+      content: SizedBox(
+        width: 520,
+        child: switch (_step) {
+          0 => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const Text(
+                  'Toutes vos commandes Uber Eats et Deliveroo, '
+                  'toutes vos marques, une seule tablette. '
+                  'Comment s\'appelle votre restaurant ?',
+                  style: TextStyle(fontSize: 15.5, height: 1.45),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom du restaurant',
+                  ),
+                ),
+              ],
+            ),
+          1 => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const Text(
+                  'Chaque marque a ses magasins Uber/Deliveroo, '
+                  'sa pause et son son d\'alerte. '
+                  'En démo, voici vos marques :',
+                  style: TextStyle(fontSize: 15.5, height: 1.45),
+                ),
+                const SizedBox(height: 12),
+                for (final brand in brands)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(Icons.storefront_outlined,
+                            color: DirectoColors.terracotta),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(brand.name)),
+                        Text(
+                          brand.stores
+                              .map((s) => s.provider.label)
+                              .join(' · '),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: DirectoColors.secondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          2 => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  settings.hasPrinter
+                      ? 'Imprimante sélectionnée : '
+                          '${settings.printerLabel}.'
+                      : 'Aucune imprimante pour l\'instant. '
+                          'Directo peut la trouver tout seul '
+                          '(Wi-Fi ou Bluetooth) dans Imprimantes. '
+                          'Sans imprimante, le ticket s\'affiche '
+                          'en aperçu.',
+                  style: const TextStyle(fontSize: 15.5, height: 1.45),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SettingsScreen(
+                          section: SettingsSection.imprimantes,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.print_outlined),
+                  label: const Text('Rechercher une imprimante'),
+                ),
+              ],
+            ),
+          _ => const Text(
+              'Une commande de test va arriver avec le son '
+              'd\'alerte. Acceptez-la, marquez-la prête, '
+              'remettez-la au livreur : c\'est tout le flux.',
+              style: TextStyle(fontSize: 15.5, height: 1.45),
+            ),
+        },
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Passer'),
+        ),
+        if (_step > 0)
+          TextButton(
+            onPressed: () => setState(() => _step--),
+            child: const Text('Retour'),
+          ),
+        FilledButton(
+          onPressed: () async {
+            if (_step == 0) {
+              final name = _nameController.text.trim();
+              if (name.isNotEmpty) {
+                await ref
+                    .read(settingsProvider.notifier)
+                    .save(restaurantName: name);
+              }
+            }
+            if (_step >= 3) {
+              if (ref.read(settingsProvider).demoMode) {
+                ref.read(ordersProvider.notifier).addDemoOrder();
+              }
+              if (context.mounted) Navigator.of(context).pop();
+            } else {
+              setState(() => _step++);
+            }
+          },
+          child: Text(_step >= 3 ? 'Recevoir la commande test' : 'Suivant'),
+        ),
+      ],
     );
   }
 }

@@ -65,7 +65,7 @@ class OrderRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           decoration: const BoxDecoration(
             border: Border(
               bottom: BorderSide(color: DirectoColors.border),
@@ -88,9 +88,9 @@ class OrderRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   ProviderBadge(provider: order.provider),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
                   SizedBox(
-                    width: narrow ? 74 : 92,
+                    width: narrow ? 66 : 92,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
@@ -134,15 +134,28 @@ class OrderRow extends StatelessWidget {
                   ],
                   Expanded(
                     flex: 2,
-                    child: Text(
-                      order.customerName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        color: DirectoColors.ink,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          order.customerName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            color: DirectoColors.ink,
+                          ),
+                        ),
+                        if (order.brandLabel.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 5),
+                          BrandChip(
+                            label: order.brandLabel,
+                            brandId: order.brandId,
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -163,7 +176,7 @@ class OrderRow extends StatelessWidget {
                     ),
                   const SizedBox(width: 16),
                   SizedBox(
-                    width: narrow ? 78 : 92,
+                    width: narrow ? 70 : 92,
                     child: Text(
                       formatCents(order.totalCents),
                       textAlign: TextAlign.right,

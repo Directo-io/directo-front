@@ -22,11 +22,19 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   _ProductTab _tab = _ProductTab.tous;
   String _query = '';
   String? _brandId;
+  String _activeBrandId = '';
 
   @override
   Widget build(BuildContext context) {
-    final items = ref.watch(menuProvider);
+    final menus = ref.watch(menuProvider);
     final brands = ref.watch(brandsProvider);
+    // Catalog is per brand: selector really switches menu.
+    final brandId = (_brandId != null &&
+            brands.any((brand) => brand.id == _brandId))
+        ? _brandId!
+        : (brands.isEmpty ? '' : brands.first.id);
+    _activeBrandId = brandId;
+    final items = menus[brandId] ?? const <MenuItem>[];
     final actives = items.where((i) => i.available).length;
     final q = _query.trim().toLowerCase();
 
@@ -116,21 +124,17 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                 ),
               ),
               const SizedBox(width: 12),
-              DropdownButton<String?>(
-                value: _brandId,
+              DropdownButton<String>(
+                value: brandId.isEmpty ? null : brandId,
                 underline: const SizedBox.shrink(),
                 style: const TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w700,
                   color: DirectoColors.ink,
                 ),
-                items: <DropdownMenuItem<String?>>[
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('Toutes les marques'),
-                  ),
+                items: <DropdownMenuItem<String>>[
                   for (final brand in brands)
-                    DropdownMenuItem<String?>(
+                    DropdownMenuItem<String>(
                       value: brand.id,
                       child: Text(brand.name),
                     ),
@@ -218,13 +222,16 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     );
   }
 
-  void _toggle(MenuItem item) {
-    ref.read(menuProvider.notifier).toggle(item.id);
+  Future<void> _toggle(MenuItem item) async {
+    final error =
+        await ref.read(menuProvider.notifier).toggle(_activeBrandId, item.id);
+    if (!mounted) return;
     showSnack(
       context,
-      item.available
-          ? '${item.name} désactivé sur Uber Eats et Deliveroo.'
-          : '${item.name} de nouveau activé.',
+      error ??
+          (item.available
+              ? '${item.name} désactivé sur Uber Eats et Deliveroo.'
+              : '${item.name} de nouveau activé.'),
     );
   }
 }
@@ -251,7 +258,7 @@ class _Tab extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
@@ -284,7 +291,7 @@ class _ProductRow extends StatelessWidget {
     return InkWell(
       onTap: onToggle,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: DirectoColors.border)),
         ),

@@ -80,7 +80,7 @@ class DirectoApiClient {
     }
     return rawList
         .whereType<Map<dynamic, dynamic>>()
-        .map((raw) => _parseOrder(raw.cast<String, dynamic>()))
+        .map((raw) => parseOrder(raw.cast<String, dynamic>()))
         .toList();
   }
 
@@ -139,28 +139,111 @@ class DirectoApiClient {
   // Menu & store status
   // ------------------------------------------------------------------
 
-  /// Toggle one dish's availability ("86" it / bring it back).
+  /// GET /brands — tenant's brands with location + provider stores.
   ///
-  /// ASSUMED ENDPOINT: no menu route exists on the backend yet.
-  /// PATCH /menu/items/:id/availability with {available}.
-  Future<void> setMenuAvailability(String itemId, bool available) async {
-    await _send(() => _client.patch(
-          _uri('/menu/items/${Uri.encodeComponent(itemId)}/availability'),
+  /// ASSUMED ENDPOINT (backend/Astra): body is either a bare list or
+  /// {brands: [...]}, each brand {id, name, open|paused, locationId,
+  /// location:{id,name}, stores:[{id|storeId, provider, open|paused,
+  /// externalId}]}. Caller falls back to brands derived from orders
+  /// when this 404s/fails, so the tablet never blanks.
+  Future<List<Brand>> fetchBrands() async {
+    final decoded = await _send(() => _client.get(
+          _uri('/brands'),
           headers: _headers,
-          body: jsonEncode({'available': available}),
+        ));
+    final List<dynamic> rawList;
+    if (decoded is List) {
+      rawList = decoded;
+    } else if (decoded is Map && decoded['brands'] is List) {
+      rawList = decoded['brands'] as List<dynamic>;
+    } else {
+      throw const ApiException('Réponse serveur inattendue (marques)');
+    }
+    return rawList
+        .whereType<Map<dynamic, dynamic>>()
+        .map((raw) => parseBrand(raw.cast<String, dynamic>()))
+        .where((brand) => brand.id.isNotEmpty)
+        .toList();
+  }
+
+  /// Pause/reopen one brand (all its provider stores).
+  ///
+  /// ASSUMED ENDPOINT: POST /brands/:id/pause with {paused: bool}.
+  /// Tenant-scoped on the backend; tablet is optimistic + rollback.
+  Future<void> setBrandPaused(String brandId, bool paused) async {
+    await _send(() => _client.post(
+          _uri('/brands/${Uri.encodeComponent(brandId)}/pause'),
+          headers: _headers,
+          body: jsonEncode({'paused': paused}),
         ));
   }
 
-  /// Open/pause one provider channel for this restaurant.
+  /// Open/pause ONE provider store (brand x provider), scoped by
+  /// backend store id — never the whole platform.
   ///
-  /// ASSUMED ENDPOINT: no store-status route exists on the backend
-  /// yet. POST /stores/:provider/status with {open}, where
-  /// :provider is [ProviderX.apiValue] ("uber" / "deliveroo").
+  /// ASSUMED ENDPOINT: POST /stores/:storeId/status with {open}.
+  Future<void> setStoreOpen(String storeId, bool open) async {
+    await _send(() => _client.post(
+          _uri('/stores/${Uri.encodeComponent(storeId)}/status'),
+          headers: _headers,
+          body: jsonEncode({'open': open}),
+        ));
+  }
+
+  /// Toggle one dish's availability ("86" it / bring it back),
+  /// with brand/store context so the backend scopes it correctly.
+  ///
+  /// ASSUMED ENDPOINT: PATCH /menu/items/:id/availability with
+  /// {available, brandId?, storeId?}.
+  Future<void> setMenuAvailability(
+    String itemId,
+    bool available, {
+    String? brandId,
+    String? storeId,
+  }) async {
+    await _send(() => _client.patch(
+          _uri('/menu/items/${Uri.encodeComponent(itemId)}/availability'),
+          headers: _headers,
+          body: jsonEncode({
+            'available': available,
+            if (brandId != null) 'brandId': brandId,
+            if (storeId != null) 'storeId': storeId,
+          }),
+        ));
+  }
+
+  /// Open/pause a whole provider channel for this tenant.
+  /// Legacy fallback only, used when no store ids are known yet.
+  ///
+  /// ASSUMED ENDPOINT: POST /stores/:provider/status with {open},
+  /// where :provider is [ProviderX.apiValue] ("uber"/"deliveroo").
+  /// Prefer [setStoreOpen] / [setBrandPaused] (scoped).
   Future<void> setProviderOpen(Provider provider, bool open) async {
     await _send(() => _client.post(
           _uri('/stores/${provider.apiValue}/status'),
           headers: _headers,
           body: jsonEncode({'open': open}),
+        ));
+  }
+
+  /// Contest a refund/dispute (Historique).
+  /// ASSUMED ENDPOINT: POST /orders/:id/dispute {reason}.
+  Future<void> disputeOrder(String id, String reason) async {
+    await _send(() => _client.post(
+          _uri('/orders/${Uri.encodeComponent(id)}/dispute'),
+          headers: _headers,
+          body: jsonEncode({'reason': reason}),
+        ));
+  }
+
+  /// Review flywheel: happy customer -> Google review request,
+  /// unhappy -> owner alert. ASSUMED ENDPOINT:
+  /// POST /orders/:id/review-request {satisfied: bool}.
+  Future<void> requestReview(String id, bool satisfied) async {
+    await _send(() => _client.post(
+          _uri('/orders/${Uri.encodeComponent(id)}/review-request'),
+          headers: _headers,
+          body: jsonEncode({'satisfied': satisfied}),
         ));
   }
 
@@ -215,7 +298,7 @@ class DirectoApiClient {
   // Flexible parsing
   // ------------------------------------------------------------------
 
-  KitchenOrder _parseOrder(Map<String, dynamic> json) {
+  static KitchenOrder parseOrder(Map<String, dynamic> json) {
     final id = _string(json['id'] ?? json['_id']) ?? '';
     final items = _parseItems(json['items']);
     final totalCents = _int(json['totalCents']) ??
@@ -258,14 +341,104 @@ class DirectoApiClient {
       customerOrderCount: _int(
         json['customerOrderCount'] ?? json['customerOrders'],
       ),
-      brandName: _string(
-            json['brandName'] ?? json['brand'] ?? json['restaurantName'],
-          ) ??
-          '',
+      brandName: _brandNameOf(json),
+      brandId: _nestedId(json, 'brand', const ['brandId', 'brand_id']),
+      storeId: _nestedId(json, 'store', const ['storeId', 'store_id']),
+      locationId:
+          _nestedId(json, 'location', const ['locationId', 'location_id']),
     );
   }
 
-  List<OrderItem> _parseItems(dynamic raw) {
+  /// Brand name from flat brandName, nested brand{name}, a plain
+  /// string brand, or legacy restaurantName. Nested objects must
+  /// never be dropped (audit: they rendered as "Sans marque").
+  static String _brandNameOf(Map<String, dynamic> json) {
+    final flat = _string(json['brandName'] ?? json['restaurantName']);
+    if (flat != null && flat.trim().isNotEmpty) return flat.trim();
+    final brand = json['brand'];
+    if (brand is Map) {
+      final name = _string(brand['name']);
+      if (name != null && name.trim().isNotEmpty) return name.trim();
+    }
+    if (brand is String && brand.trim().isNotEmpty) return brand.trim();
+    return '';
+  }
+
+  /// Id from flat keys (brandId/brand_id) or nested object
+  /// (brand:{id|_id}). Null when absent/empty.
+  static String? _nestedId(
+    Map<String, dynamic> json,
+    String nestedKey,
+    List<String> flatKeys,
+  ) {
+    for (final key in flatKeys) {
+      final value = _string(json[key])?.trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    final nested = json[nestedKey];
+    if (nested is Map) {
+      final value = _string(nested['id'] ?? nested['_id'])?.trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
+  static bool _openOf(Map<String, dynamic> json) {
+    if (json['open'] is bool) return json['open'] as bool;
+    if (json['paused'] is bool) return !(json['paused'] as bool);
+    final status = _string(json['status'])?.toLowerCase();
+    if (status != null) {
+      return !(status.contains('pause') ||
+          status.contains('closed') ||
+          status.contains('offline') ||
+          status.contains('suspend'));
+    }
+    return true;
+  }
+
+  /// Parse one brand from GET /brands (flexible aliases, see
+  /// [fetchBrands]). Public for tests.
+  static Brand parseBrand(Map<String, dynamic> json) {
+    final location = json['location'];
+    final storesRaw = json['stores'];
+    return Brand(
+      id: _string(json['id'] ?? json['_id'])?.trim() ?? '',
+      name: _string(json['name'])?.trim() ?? '',
+      open: _openOf(json),
+      tone: (_int(json['tone']) ?? 1).clamp(0, 2),
+      locationId: _nestedId(json, 'location', const ['locationId', 'location_id']),
+      locationName: location is Map ? _string(location['name']) : null,
+      stores: storesRaw is List
+          ? storesRaw
+              .whereType<Map<dynamic, dynamic>>()
+              .map((raw) {
+                final store = raw.cast<String, dynamic>();
+                return BrandStore(
+                  storeId: _string(store['storeId'] ??
+                              store['id'] ??
+                              store['_id'])
+                          ?.trim() ??
+                      '',
+                  provider: providerFromApi(
+                    _string(store['provider'] ?? store['channel']) ?? '',
+                  ),
+                  open: _openOf(store),
+                  offline: _string(store['status'])
+                          ?.toLowerCase()
+                          .contains('offline') ??
+                      false,
+                  externalId: _string(
+                    store['externalId'] ?? store['external_id'],
+                  ),
+                );
+              })
+              .where((store) => store.storeId.isNotEmpty)
+              .toList()
+          : const [],
+    );
+  }
+
+  static List<OrderItem> _parseItems(dynamic raw) {
     if (raw is! List) return const [];
     return raw.whereType<Map<dynamic, dynamic>>().map((entry) {
       final json = entry.cast<String, dynamic>();
@@ -285,7 +458,7 @@ class DirectoApiClient {
 
   /// Modifiers arrive either as plain strings ("Sans oignon") or as
   /// objects {name, priceCents|price, quantity|qty}.
-  List<OrderModifier> _parseModifiers(dynamic raw) {
+  static List<OrderModifier> _parseModifiers(dynamic raw) {
     if (raw is! List) return const [];
     final modifiers = <OrderModifier>[];
     for (final entry in raw) {
@@ -310,7 +483,7 @@ class DirectoApiClient {
 
   /// "#1043" from 1043, "1043", or an already-prefixed "#1043".
   /// Non-numeric references (e.g. "A3F9") are shown as-is.
-  String _displayNumber(dynamic raw, {required String fallbackId}) {
+  static String _displayNumber(dynamic raw, {required String fallbackId}) {
     if (raw is num) return '#${raw.toInt()}';
     final text = _string(raw)?.trim();
     if (text == null || text.isEmpty) {
@@ -322,7 +495,7 @@ class DirectoApiClient {
   }
 
   /// A person may be a flat name field or a nested {name: …} object.
-  String? _personName(dynamic flat, dynamic nested) {
+  static String? _personName(dynamic flat, dynamic nested) {
     final flatName = _string(flat);
     if (flatName != null && flatName.trim().isNotEmpty) return flatName;
     if (nested is Map) {
@@ -333,13 +506,13 @@ class DirectoApiClient {
     return null;
   }
 
-  String? _string(dynamic value) {
+  static String? _string(dynamic value) {
     if (value is String) return value;
     if (value is num) return value.toString();
     return null;
   }
 
-  int? _int(dynamic value) {
+  static int? _int(dynamic value) {
     if (value is int) return value;
     if (value is num) return value.round();
     if (value is String) return int.tryParse(value.trim());
@@ -347,7 +520,7 @@ class DirectoApiClient {
   }
 
   /// Euros as a double (12.5) or string ("12.50") → cents (1250).
-  int? _eurosToCents(dynamic value) {
+  static int? _eurosToCents(dynamic value) {
     if (value is num) return (value * 100).round();
     if (value is String) {
       final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
@@ -356,7 +529,7 @@ class DirectoApiClient {
     return null;
   }
 
-  DateTime? _date(dynamic value) {
+  static DateTime? _date(dynamic value) {
     if (value is String) return DateTime.tryParse(value)?.toLocal();
     if (value is num) {
       // Epoch seconds or milliseconds.

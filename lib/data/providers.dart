@@ -50,6 +50,9 @@ class AppSettings {
     this.brandTones = const {},
     this.storefrontUrl = '',
     this.language = 'fr',
+    this.supplierReminder = false,
+    this.supplierName = '',
+    this.supplierCutoff = '16:00',
   });
 
   /// DirectoBack base URL, e.g. http://localhost:4100.
@@ -104,6 +107,13 @@ class AppSettings {
   /// UI language: 'fr' (default) or 'ar' (nav/tabs, RTL).
   final String language;
 
+  /// Supplier order cut-off reminder (e.g. order before 16:00).
+  final bool supplierReminder;
+  final String supplierName;
+
+  /// "HH:mm" local cut-off time.
+  final String supplierCutoff;
+
   int toneForBrand(String brandName) => brandTones[brandName] ?? 1;
 
   /// True when a printer is selected and reachable in principle.
@@ -153,6 +163,9 @@ class AppSettings {
     Map<String, int>? brandTones,
     String? storefrontUrl,
     String? language,
+    bool? supplierReminder,
+    String? supplierName,
+    String? supplierCutoff,
   }) {
     return AppSettings(
       baseUrl: baseUrl ?? this.baseUrl,
@@ -175,6 +188,9 @@ class AppSettings {
       brandTones: brandTones ?? this.brandTones,
       storefrontUrl: storefrontUrl ?? this.storefrontUrl,
       language: language ?? this.language,
+      supplierReminder: supplierReminder ?? this.supplierReminder,
+      supplierName: supplierName ?? this.supplierName,
+      supplierCutoff: supplierCutoff ?? this.supplierCutoff,
     );
   }
 }
@@ -226,6 +242,14 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         storefrontUrl:
             prefs.getString('${_prefix}storefrontUrl') ?? state.storefrontUrl,
         language: prefs.getString('${_prefix}language') ?? state.language,
+        supplierReminder:
+            prefs.getBool('${_prefix}supplierReminder') ??
+                state.supplierReminder,
+        supplierName:
+            prefs.getString('${_prefix}supplierName') ?? state.supplierName,
+        supplierCutoff:
+            prefs.getString('${_prefix}supplierCutoff') ??
+                state.supplierCutoff,
       );
     } catch (_) {
       // No persistence available: defaults (demo mode) still work.
@@ -263,6 +287,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         ),
         prefs.setString('${_prefix}storefrontUrl', s.storefrontUrl),
         prefs.setString('${_prefix}language', s.language),
+        prefs.setBool('${_prefix}supplierReminder', s.supplierReminder),
+        prefs.setString('${_prefix}supplierName', s.supplierName),
+        prefs.setString('${_prefix}supplierCutoff', s.supplierCutoff),
       ]);
     } catch (_) {
       // Persistence is best-effort; in-memory state already applied.
@@ -362,6 +389,13 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   void setLanguage(String language) =>
       _update(state.copyWith(language: language));
+
+  void setSupplierReminder(bool value) =>
+      _update(state.copyWith(supplierReminder: value));
+
+  void setSupplier({String? name, String? cutoff}) => _update(
+        state.copyWith(supplierName: name?.trim(), supplierCutoff: cutoff),
+      );
 
   /// Select the kitchen printer (scan result or manual entry).
   /// Applies and persists immediately — no separate save tap.
@@ -467,6 +501,7 @@ class OrdersState {
     this.demoOffline = false,
     this.demoMode = true,
     this.queuedCount = 0,
+    this.brandFilterId,
   });
 
   final List<KitchenOrder> orders;
@@ -493,14 +528,38 @@ class OrdersState {
   /// Offline actions waiting to replay (live mode banner).
   final int queuedCount;
 
-  /// Orders under the active filter tab, newest first.
-  List<KitchenOrder> get filtered {
-    final result = orders.where(filter.matches).toList()
+  /// Commandes brand filter (null = Toutes les marques).
+  final String? brandFilterId;
+
+  bool _brandOk(KitchenOrder order, List<Brand> brands) {
+    if (brandFilterId == null) return true;
+    String? name;
+    for (final brand in brands) {
+      if (brand.id == brandFilterId) name = brand.name;
+    }
+    return order.matchesBrand(brandFilterId, name: name);
+  }
+
+  /// Orders under the active tab + brand filter, newest first.
+  /// [brands] resolves legacy name-only orders to the filtered id.
+  List<KitchenOrder> filteredFor([List<Brand> brands = const []]) {
+    final result = orders
+        .where((o) => filter.matches(o) && _brandOk(o, brands))
+        .toList()
       ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
     return result;
   }
 
-  int countFor(OrderFilter f) => orders.where(f.matches).length;
+  List<KitchenOrder> get filtered => filteredFor();
+
+  int countFor(OrderFilter f, [List<Brand> brands = const []]) =>
+      orders.where((o) => f.matches(o) && _brandOk(o, brands)).length;
+
+  int enCoursCountForBrand(Brand brand) => orders
+      .where((o) =>
+          OrderFilter.enCours.matches(o) &&
+          o.matchesBrand(brand.id, name: brand.name))
+      .length;
 
   int get nouvellesCount =>
       orders.where((o) => o.status == OrderStatus.nouvelle).length;
@@ -547,6 +606,8 @@ class OrdersState {
     bool? demoOffline,
     bool? demoMode,
     int? queuedCount,
+    String? brandFilterId,
+    bool clearBrandFilter = false,
   }) {
     return OrdersState(
       orders: orders ?? this.orders,
@@ -558,6 +619,8 @@ class OrdersState {
       demoOffline: demoOffline ?? this.demoOffline,
       demoMode: demoMode ?? this.demoMode,
       queuedCount: queuedCount ?? this.queuedCount,
+      brandFilterId:
+          clearBrandFilter ? null : (brandFilterId ?? this.brandFilterId),
     );
   }
 }
@@ -697,11 +760,13 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     if (!mounted || !_demoMode || state.demoOffline) return;
     final open = _settings.openProviders;
     if (open.isEmpty) return;
-    if (!_ref.read(brandsProvider.notifier).anyOpen) return;
+    final brands = _ref.read(brandsProvider);
+    if (!brands.any((b) => b.open)) return;
     _insertNewOrder(_demo.nextOrder(
       openProviders: open,
       now: DateTime.now(),
       prepMinutes: _settings.prepMinutes,
+      openBrands: brands,
     ));
   }
 
@@ -715,6 +780,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       openProviders: open.isEmpty ? Provider.values : open,
       now: DateTime.now(),
       prepMinutes: _settings.prepMinutes,
+      openBrands: _ref.read(brandsProvider),
     ));
   }
 
@@ -778,6 +844,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         clearSelected: !selectedStillThere,
       );
       _backoffSeconds = 5;
+      _ref.read(brandsProvider.notifier).syncFromOrders(fetched);
 
       for (final order in brandNew) {
         _announceNewOrder(order);
@@ -838,11 +905,16 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     _announceNewOrder(order);
   }
 
+  int _toneForOrder(KitchenOrder order) {
+    for (final brand in _ref.read(brandsProvider)) {
+      if (order.matchesBrand(brand.id, name: brand.name)) return brand.tone;
+    }
+    return _settings.toneForBrand(order.brandName);
+  }
+
   void _announceNewOrder(KitchenOrder order) {
     if (_settings.soundOn) {
-      unawaited(_alert.newOrderAlert(
-        tone: _settings.toneForBrand(order.brandName),
-      ));
+      unawaited(_alert.newOrderAlert(tone: _toneForOrder(order)));
     }
     // Heads-up + sound when backgrounded / screen off.
     unawaited(BackgroundService.notifyNewOrder(order));
@@ -879,7 +951,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
         state.orders.where((o) => o.status == OrderStatus.nouvelle).toList();
     if (nouvelles.isNotEmpty && settings.soundOn && settings.soundEscalation) {
       _escalationLevel++;
-      final tone = settings.toneForBrand(nouvelles.first.brandName);
+      final tone = _toneForOrder(nouvelles.first);
       unawaited(_alert.newOrderAlert(
         tone: (tone + (_escalationLevel >= 2 ? 1 : 0)).clamp(0, 2),
         volume: (0.7 + _escalationLevel * 0.15).clamp(0.0, 1.0),
@@ -905,6 +977,10 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   void select(String id) => state = state.copyWith(selectedId: id);
 
   void setFilter(OrderFilter filter) => state = state.copyWith(filter: filter);
+
+  void setBrandFilter(String? brandId) => state = brandId == null
+      ? state.copyWith(clearBrandFilter: true)
+      : state.copyWith(brandFilterId: brandId);
 
   // ------------------------------------------------------------------
   // Actions (optimistic; API follows in live mode)
@@ -1006,37 +1082,75 @@ final ordersProvider = StateNotifierProvider<OrdersNotifier, OrdersState>(
 // Menu
 // =====================================================================
 
-class MenuNotifier extends StateNotifier<List<MenuItem>> {
-  MenuNotifier(this._ref) : super(DemoOrderGenerator().seedMenu());
+class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
+  MenuNotifier(this._ref, {Future<void> Function(MenuItem)? remoteToggle})
+      : _remoteToggle = remoteToggle,
+        super(DemoOrderGenerator().seedMenusByBrand());
 
-  final Ref _ref;
+  final Ref? _ref;
+  final Future<void> Function(MenuItem)? _remoteToggle;
 
-  /// Flip one dish disponible/épuisé. Optimistic; in live mode the
-  /// assumed availability endpoint is called fire-and-forget and
-  /// errors are swallowed (local state stands until the backend
-  /// route exists — see DirectoApiClient.setMenuAvailability).
-  void toggle(String id) {
+  List<MenuItem> itemsFor(String brandId) => state[brandId] ?? const [];
+
+  /// Flip one dish disponible/épuisé for one brand. Optimistic;
+  /// live mode calls the assumed availability endpoint with
+  /// brand/store context and rolls back on failure. Returns a
+  /// French error message, or null on success/demo.
+  Future<String?> toggle(String brandId, String itemId) async {
     MenuItem? changed;
-    state = [
-      for (final item in state)
-        if (item.id == id)
+    final items = itemsFor(brandId);
+    final next = [
+      for (final item in items)
+        if (item.id == itemId)
           changed = item.copyWith(available: !item.available)
         else
           item,
     ];
+    if (changed == null) return null;
+    state = {...state, brandId: next};
     final item = changed;
-    if (item != null && !_ref.read(settingsProvider).demoMode) {
-      unawaited(
-        _ref
-            .read(apiClientProvider)
-            .setMenuAvailability(item.id, item.available)
-            .catchError((_) {}),
-      );
+    final ref = _ref;
+    if (ref != null && ref.read(settingsProvider).demoMode) return null;
+    try {
+      if (_remoteToggle != null) {
+        await _remoteToggle(item);
+      } else if (ref != null) {
+        String? storeId;
+        for (final brand in ref.read(brandsProvider)) {
+          if (brand.id == brandId && brand.stores.isNotEmpty) {
+            storeId = brand.stores.first.storeId;
+          }
+        }
+        await ref.read(apiClientProvider).setMenuAvailability(
+              item.id,
+              item.available,
+              brandId: brandId,
+              storeId: storeId,
+            );
+      }
+      return null;
+    } catch (e) {
+      // Rollback: kitchen must not think a dish is 86'd when the
+      // platforms still sell it (or vice versa).
+      state = {
+        ...state,
+        brandId: [
+          for (final current in itemsFor(brandId))
+            if (current.id == itemId)
+              current.copyWith(available: !item.available)
+            else
+              current,
+        ],
+      };
+      return e is ApiException
+          ? 'Échec de la mise à jour du produit : ${e.message}'
+          : 'Échec de la mise à jour du produit. Réessayez.';
     }
   }
 }
 
-final menuProvider = StateNotifierProvider<MenuNotifier, List<MenuItem>>(
+final menuProvider =
+    StateNotifierProvider<MenuNotifier, Map<String, List<MenuItem>>>(
   (ref) => MenuNotifier(ref),
 );
 
@@ -1045,20 +1159,72 @@ final menuProvider = StateNotifierProvider<MenuNotifier, List<MenuItem>>(
 // =====================================================================
 
 class BrandsNotifier extends StateNotifier<List<Brand>> {
-  BrandsNotifier() : super(demoBrands) {
+  BrandsNotifier(
+    this._ref, {
+    Future<void> Function(String brandId, bool paused)? pauseRemote,
+    Future<void> Function(String storeId, bool open)? storeRemote,
+    bool Function()? isDemo,
+  })  : _pauseRemote = pauseRemote,
+        _storeRemote = storeRemote,
+        _isDemo = isDemo,
+        super(demoBrands) {
     _load();
+    final ref = _ref;
+    if (ref != null) {
+      if (!ref.read(settingsProvider).demoMode) {
+        unawaited(refreshFromBackend());
+      }
+      ref.listen<AppSettings>(settingsProvider, (previous, next) {
+        if (!mounted || previous == null) return;
+        if (next.demoMode != previous.demoMode) {
+          if (next.demoMode) {
+            _fromBackend = false;
+            state = demoBrands;
+            unawaited(_load());
+          } else {
+            unawaited(refreshFromBackend());
+          }
+        }
+      });
+    }
   }
 
+  final Ref? _ref;
+  final Future<void> Function(String brandId, bool paused)? _pauseRemote;
+  final Future<void> Function(String storeId, bool open)? _storeRemote;
+  final bool Function()? _isDemo;
+
+  /// True once GET /brands succeeded; orders-derived fallback and
+  /// demo persistence must not stomp backend truth after that.
+  bool _fromBackend = false;
+  bool get fromBackend => _fromBackend;
+
+  bool get _demo => _isDemo?.call() ??
+      (_ref?.read(settingsProvider).demoMode ?? true);
+
   static const _prefix = 'directo.brandOpen.';
+  static const _namePrefix = 'directo.brandName.';
+  static const _tonePrefix = 'directo.brandTone.';
+  static const _storePrefix = 'directo.storeOpen.';
 
   Future<void> _load() async {
+    if (!_demo) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!mounted) return;
+      if (!mounted || _fromBackend) return;
       state = [
-        for (final brand in state)
+        for (final brand in demoBrands)
           brand.copyWith(
+            name: prefs.getString('$_namePrefix${brand.id}') ?? brand.name,
             open: prefs.getBool('$_prefix${brand.id}') ?? brand.open,
+            tone: prefs.getInt('$_tonePrefix${brand.id}') ?? brand.tone,
+            stores: [
+              for (final store in brand.stores)
+                store.copyWith(
+                  open: prefs.getBool('$_storePrefix${store.storeId}') ??
+                      store.open,
+                ),
+            ],
           ),
       ];
     } catch (_) {
@@ -1067,29 +1233,237 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
   }
 
   Future<void> _persist() async {
+    if (!_demo) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await Future.wait([
-        for (final brand in state)
+        for (final brand in state) ...[
           prefs.setBool('$_prefix${brand.id}', brand.open),
+          prefs.setString('$_namePrefix${brand.id}', brand.name),
+          prefs.setInt('$_tonePrefix${brand.id}', brand.tone),
+          for (final store in brand.stores)
+            prefs.setBool('$_storePrefix${store.storeId}', store.open),
+        ],
       ]);
     } catch (_) {
       // Best-effort.
     }
   }
 
-  void setOpen(String id, bool open) {
+  /// Live mode: GET /brands (assumed endpoint). Failure is silent:
+  /// [syncFromOrders] fallback keeps real brand/store ids usable.
+  Future<void> refreshFromBackend() async {
+    final ref = _ref;
+    if (ref == null || _demo) return;
+    try {
+      final brands = await ref.read(apiClientProvider).fetchBrands();
+      if (!mounted || _demo || brands.isEmpty) return;
+      _fromBackend = true;
+      state = brands;
+    } catch (_) {
+      // Assumed endpoint not live yet: orders-derived fallback.
+    }
+  }
+
+  /// Fallback when GET /brands is unavailable: derive brands from
+  /// live orders so tags/filters/pause target real ids.
+  void syncFromOrders(List<KitchenOrder> orders) {
+    if (_demo || _fromBackend) return;
+    final derived = deriveBrandsFromOrders(orders);
+    if (derived.isEmpty) return;
+    // Keep local pause/tone choices for brands already known.
+    state = [
+      for (final brand in derived)
+        () {
+          for (final known in state) {
+            if (known.id == brand.id) {
+              return brand.copyWith(open: known.open, tone: known.tone);
+            }
+          }
+          return brand;
+        }(),
+    ];
+  }
+
+  List<KitchenLocation> get locations {
+    final byId = <String, KitchenLocation>{};
+    for (final brand in state) {
+      final id = brand.locationId;
+      if (id == null) continue;
+      byId[id] = KitchenLocation(
+        id: id,
+        name: brand.locationName ?? id,
+      );
+    }
+    if (byId.isEmpty && _demo) return demoLocations;
+    return byId.values.toList();
+  }
+
+  void _replace(Brand next) {
     state = [
       for (final brand in state)
-        if (brand.id == id) brand.copyWith(open: open) else brand,
+        if (brand.id == next.id) next else brand,
     ];
-    unawaited(_persist());
+  }
+
+  Brand? byId(String id) {
+    for (final brand in state) {
+      if (brand.id == id) return brand;
+    }
+    return null;
+  }
+
+  /// Pause/reopen one brand. Optimistic; live mode calls
+  /// POST /brands/:id/pause and rolls back on failure.
+  /// Returns a French error message, or null on success/demo.
+  Future<String?> setOpen(String id, bool open) async {
+    final brand = byId(id);
+    if (brand == null || brand.open == open) return null;
+    _replace(brand.copyWith(open: open));
+    if (_demo) {
+      unawaited(_persist());
+      return null;
+    }
+    try {
+      if (_pauseRemote != null) {
+        await _pauseRemote(id, !open);
+      } else {
+        await _ref!.read(apiClientProvider).setBrandPaused(id, !open);
+      }
+      return null;
+    } catch (e) {
+      final current = byId(id);
+      if (current != null) _replace(current.copyWith(open: !open));
+      return e is ApiException
+          ? 'Échec ${open ? 'de la réouverture' : 'de la pause'} de '
+              '${brand.shortName} : ${e.message}'
+          : 'Échec ${open ? 'de la réouverture' : 'de la pause'} de '
+              '${brand.shortName}. Réessayez.';
+    }
   }
 
   /// "Suspendre toutes les marques" / reopen everything.
-  void setAllOpen(bool open) {
-    state = [for (final brand in state) brand.copyWith(open: open)];
+  /// Returns the first French error, or null.
+  Future<String?> setAllOpen(bool open) async {
+    String? firstError;
+    for (final brand in List<Brand>.of(state)) {
+      final error = await setOpen(brand.id, open);
+      firstError ??= error;
+    }
+    return firstError;
+  }
+
+  /// Open/pause ONE provider store of a brand (scoped).
+  /// Optimistic + rollback in live mode; French error or null.
+  Future<String?> setStoreOpen(
+    String brandId,
+    String storeId,
+    bool open,
+  ) async {
+    final brand = byId(brandId);
+    if (brand == null) return null;
+    BrandStore? target;
+    for (final store in brand.stores) {
+      if (store.storeId == storeId) target = store;
+    }
+    if (target == null || target.open == open) return null;
+    void apply(bool value) {
+      final current = byId(brandId);
+      if (current == null) return;
+      _replace(current.copyWith(stores: [
+        for (final store in current.stores)
+          if (store.storeId == storeId)
+            store.copyWith(open: value, offline: value ? false : store.offline)
+          else
+            store,
+      ]));
+    }
+
+    apply(open);
+    if (_demo) {
+      unawaited(_persist());
+      return null;
+    }
+    try {
+      if (_storeRemote != null) {
+        await _storeRemote(storeId, open);
+      } else {
+        await _ref!.read(apiClientProvider).setStoreOpen(storeId, open);
+      }
+      return null;
+    } catch (e) {
+      apply(!open);
+      return e is ApiException
+          ? 'Échec de la mise à jour du magasin : ${e.message}'
+          : 'Échec de la mise à jour du magasin. Réessayez.';
+    }
+  }
+
+  /// Rename a demo brand (persisted). Live brand names come from
+  /// the backend and are not renamed on the tablet.
+  void rename(String id, String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || !_demo) return;
+    final brand = byId(id);
+    if (brand == null) return;
+    _replace(brand.copyWith(name: trimmed));
     unawaited(_persist());
+  }
+
+  void setTone(String id, int tone) {
+    final brand = byId(id);
+    if (brand == null) return;
+    _replace(brand.copyWith(tone: tone.clamp(0, 2)));
+    unawaited(_persist());
+  }
+
+  /// Stores the platform reports offline (alert banner source).
+  List<(Brand, BrandStore)> get offlineStores => [
+        for (final brand in state)
+          for (final store in brand.stores)
+            if (store.offline) (brand, store),
+      ];
+
+  /// Demo: simulate a platform-side offline store (first brand,
+  /// Uber) so the alert + reopen flow can be shown.
+  void simulateStoreOffline() {
+    if (!_demo || state.isEmpty) return;
+    final brand = state.first;
+    if (brand.stores.isEmpty) return;
+    final store = brand.stores.first;
+    _replace(brand.copyWith(stores: [
+      for (final current in brand.stores)
+        if (current.storeId == store.storeId)
+          current.copyWith(open: false, offline: true)
+        else
+          current,
+    ]));
+  }
+
+  /// Reopen an offline/paused store (banner action). Clears the
+  /// offline flag optimistically; live failure rolls back via
+  /// [setStoreOpen] and re-marks offline.
+  Future<String?> reopenStore(String brandId, String storeId) async {
+    final brand = byId(brandId);
+    if (brand == null) return null;
+    _replace(brand.copyWith(stores: [
+      for (final store in brand.stores)
+        if (store.storeId == storeId) store.copyWith(offline: false) else store,
+    ]));
+    final error = await setStoreOpen(brandId, storeId, true);
+    if (error != null) {
+      final current = byId(brandId);
+      if (current != null) {
+        _replace(current.copyWith(stores: [
+          for (final store in current.stores)
+            if (store.storeId == storeId)
+              store.copyWith(open: false, offline: true)
+            else
+              store,
+        ]));
+      }
+    }
+    return error;
   }
 
   bool get anyOpen => state.any((b) => b.open);
@@ -1097,5 +1471,5 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
 }
 
 final brandsProvider = StateNotifierProvider<BrandsNotifier, List<Brand>>(
-  (ref) => BrandsNotifier(),
+  (ref) => BrandsNotifier(ref),
 );

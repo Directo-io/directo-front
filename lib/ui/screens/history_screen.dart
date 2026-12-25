@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart' hide Provider;
 import 'package:intl/intl.dart';
 
 import '../../core/theme.dart';
+import '../../data/api_client.dart';
 import '../../data/background_service.dart';
 import '../../data/providers.dart';
+import '../print_flow.dart';
 import '../../domain/order.dart';
 import '../format.dart';
 import '../widgets/order_detail.dart';
@@ -21,7 +23,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Provider? _provider;
-  String? _brandName;
+  String? _brandId;
   DateTime? _day; // null = all days
   String _query = '';
 
@@ -46,7 +48,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final done = state.orders.where((order) {
       if (!order.status.isDone) return false;
       if (_provider != null && order.provider != _provider) return false;
-      if (_brandName != null && order.brandName != _brandName) return false;
+      if (_brandId != null) {
+        String? brandName;
+        for (final brand in brands) {
+          if (brand.id == _brandId) brandName = brand.name;
+        }
+        if (!order.matchesBrand(_brandId, name: brandName)) return false;
+      }
       if (_day != null) {
         final r = order.receivedAt;
         if (r.year != _day!.year ||
@@ -150,7 +158,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 onChanged: (value) => setState(() => _provider = value),
               ),
               DropdownButton<String?>(
-                value: _brandName,
+                value: _brandId,
                 underline: const SizedBox.shrink(),
                 style: _dropdownStyle,
                 items: <DropdownMenuItem<String?>>[
@@ -160,11 +168,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   ),
                   for (final brand in brands)
                     DropdownMenuItem<String?>(
-                      value: brand.name,
+                      value: brand.id,
                       child: Text(brand.name),
                     ),
                 ],
-                onChanged: (value) => setState(() => _brandName = value),
+                onChanged: (value) => setState(() => _brandId = value),
               ),
               OutlinedButton.icon(
                 onPressed: _pickDay,
@@ -216,6 +224,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           ),
         ),
         const Divider(height: 1, color: DirectoColors.border),
+        _PayoutAndDisputes(orders: done),
         Expanded(
           child: done.isEmpty
               ? const Center(
@@ -459,4 +468,227 @@ void _showRecap(BuildContext context, List<KitchenOrder> orders) {
       },
     ),
   );
+}
+
+/// Payout recap (par plateforme, frais estimés) + refund/dispute
+/// section. Fees are estimates until backend payout data lands
+/// (assumed: GET /payouts, POST /orders/:id/dispute); demo dispute
+/// rows are badged DÉMO.
+class _PayoutAndDisputes extends ConsumerWidget {
+  const _PayoutAndDisputes({required this.orders});
+
+  final List<KitchenOrder> orders;
+
+  // Estimated platform commission rates (labelled as estimates).
+  static const Map<Provider, double> _feeRate = {
+    Provider.uberEats: 0.30,
+    Provider.deliveroo: 0.25,
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final demo = ref.watch(settingsProvider).demoMode;
+    final done =
+        orders.where((o) => o.status == OrderStatus.terminee).toList();
+    final refused =
+        orders.where((o) => o.status == OrderStatus.refusee).toList();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(28, 14, 28, 14),
+      decoration: const BoxDecoration(
+        color: DirectoColors.panel,
+        border: Border(bottom: BorderSide(color: DirectoColors.border)),
+      ),
+      child: Wrap(
+        spacing: 36,
+        runSpacing: 14,
+        crossAxisAlignment: WrapCrossAlignment.start,
+        children: <Widget>[
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Text(
+                'VERSEMENTS ESTIMÉS',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.9,
+                  color: DirectoColors.faint,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final provider in Provider.values)
+                Builder(builder: (context) {
+                  final list =
+                      done.where((o) => o.provider == provider).toList();
+                  final gross =
+                      list.fold<int>(0, (sum, o) => sum + o.totalCents);
+                  final fees = (gross * (_feeRate[provider] ?? 0)).round();
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text(
+                      '${provider.label} : ${list.length} cmd · '
+                      'brut ${formatCents(gross)} · '
+                      'frais est. -${formatCents(fees)} · '
+                      'net est. ${formatCents(gross - fees)}',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: DirectoColors.ink,
+                      ),
+                    ),
+                  );
+                }),
+              const Text(
+                'Estimation — versements réels via DirectoBack.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: DirectoColors.faint,
+                ),
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Text(
+                    'REMBOURSEMENTS / LITIGES',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.9,
+                      color: DirectoColors.faint,
+                    ),
+                  ),
+                  if (demo) ...<Widget>[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: DirectoColors.terracotta,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'DÉMO',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (refused.isEmpty && !demo)
+                const Text(
+                  'Aucun litige sur la période.',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: DirectoColors.secondary,
+                  ),
+                ),
+              for (final order in refused.take(3))
+                _DisputeRow(
+                  label:
+                      '${order.displayNumber} · ${order.provider.label} · '
+                      '${formatCents(order.totalCents)} · refusée',
+                  onContest: () => _contest(context, ref, order),
+                ),
+              if (demo) ...<Widget>[
+                _DisputeRow(
+                  label: '#DEMO1 · Uber Eats · 18,90 € · '
+                      'remboursement client (article manquant ?)',
+                  onContest: () => showSnack(
+                    context,
+                    'Litige démo contesté — en production, Directo '
+                    'envoie la contestation à la plateforme.',
+                  ),
+                ),
+                _DisputeRow(
+                  label: '#DEMO2 · Deliveroo · 12,50 € · '
+                      'en cours d\'examen par la plateforme',
+                  onContest: null,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _contest(
+    BuildContext context,
+    WidgetRef ref,
+    KitchenOrder order,
+  ) async {
+    if (ref.read(settingsProvider).demoMode) {
+      showSnack(context, 'Litige démo contesté pour ${order.displayNumber}.');
+      return;
+    }
+    try {
+      await ref
+          .read(apiClientProvider)
+          .disputeOrder(order.id, 'Contestation depuis la tablette');
+      if (context.mounted) {
+        showSnack(context, 'Contestation envoyée pour ${order.displayNumber}.');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(
+          context,
+          'Échec de la contestation : '
+          '${e is ApiException ? e.message : 'erreur réseau'}',
+        );
+      }
+    }
+  }
+}
+
+class _DisputeRow extends StatelessWidget {
+  const _DisputeRow({required this.label, required this.onContest});
+
+  final String label;
+  final VoidCallback? onContest;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Flexible(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: DirectoColors.ink,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              onPressed: onContest,
+              child: Text(onContest == null ? 'En cours' : 'Contester'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:io';
+import 'printer_socket_stub.dart'
+    if (dart.library.io) 'printer_socket_io.dart';
 
 import 'package:flutter/services.dart';
 
@@ -134,6 +135,11 @@ class PrinterService {
     final dd = t.day.toString().padLeft(2, '0');
     final mo = t.month.toString().padLeft(2, '0');
 
+    // Brand first and big: in a multi-brand kitchen the ticket
+    // must say which storefront/menu this order belongs to.
+    if (order.brandName.trim().isNotEmpty) {
+      lines.add(center(order.brandName.trim().toUpperCase()));
+    }
     lines.add(center(restaurantName.toUpperCase()));
     lines.add(center('DIRECTO - TICKET CUISINE'));
     if (demoMode) lines.add(center('*** DEMO ***'));
@@ -202,6 +208,9 @@ class PrinterService {
     out.addAll([0x1B, 0x74, 19]); // ESC t 19 = CP858
     out.addAll([0x1B, 0x61, 1]); // center
     out.addAll([0x1D, 0x21, 0x11]); // double width+height
+    if (order.brandLabel.isNotEmpty) {
+      out.addAll(_encode('${order.brandLabel.toUpperCase()}\n'));
+    }
     out.addAll(_encode('${order.displayNumber}\n'));
     out.addAll([0x1D, 0x21, 0x00]); // normal size
     out.addAll([0x1B, 0x61, 0]); // left
@@ -252,31 +261,24 @@ class PrinterService {
         'dans Réglages.',
       );
     }
-    Socket? socket;
     try {
-      socket = await Socket.connect(
+      await sendPrinterBytes(
         trimmed,
         port,
-        timeout: const Duration(seconds: 5),
+        buildEscPosBytes(
+          order,
+          restaurantName: restaurantName,
+          demoMode: demoMode,
+          storefrontUrl: storefrontUrl,
+        ),
       );
-      socket.add(buildEscPosBytes(
-        order,
-        restaurantName: restaurantName,
-        demoMode: demoMode,
-        storefrontUrl: storefrontUrl,
-      ));
-      await socket.flush().timeout(const Duration(seconds: 5));
-    } on SocketException {
+    } on PrinterSocketException catch (e) {
       throw PrinterException(
-        'Imprimante injoignable ($trimmed:$port). Vérifiez '
-        "qu'elle est allumée et sur le même réseau Wi-Fi.",
+        e.kind == 'timeout'
+            ? "L'imprimante ne répond pas ($trimmed:$port)."
+            : 'Imprimante injoignable ($trimmed:$port). Vérifiez '
+                "qu'elle est allumée et sur le même réseau Wi-Fi.",
       );
-    } on TimeoutException {
-      throw PrinterException(
-        "L'imprimante ne répond pas ($trimmed:$port).",
-      );
-    } finally {
-      await socket?.close();
     }
   }
 
@@ -293,21 +295,14 @@ class PrinterService {
     int concurrency = 32,
     void Function(int probed, int total, int found)? onProgress,
   }) async {
-    final List<NetworkInterface> interfaces;
+    final List<String> addresses;
     try {
-      interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-        includeLoopback: false,
-      );
+      addresses = await localIpv4Addresses();
     } catch (_) {
       throw const PrinterException(
         'Impossible de lire le réseau Wi-Fi de la tablette.',
       );
     }
-    final addresses = [
-      for (final iface in interfaces)
-        for (final addr in iface.addresses) addr.address,
-    ];
     final localIp = pickLocalIpv4(addresses);
     if (localIp == null) {
       throw const PrinterException(
@@ -323,22 +318,16 @@ class PrinterService {
     Future<void> worker() async {
       while (index < hosts.length) {
         final host = hosts[index++];
-        Socket? socket;
-        try {
-          socket = await Socket.connect(host, port, timeout: timeout);
+        if (await probePrinter(host, port, timeout)) {
           found.add(DiscoveredPrinter(
             kind: PrinterKind.wifi,
             name: 'Imprimante $host',
             ip: host,
             port: port,
           ));
-        } catch (_) {
-          // Nothing listening on 9100 there — normal for most hosts.
-        } finally {
-          await socket?.close();
-          probed++;
-          onProgress?.call(probed, hosts.length, found.length);
         }
+        probed++;
+        onProgress?.call(probed, hosts.length, found.length);
       }
     }
 
@@ -464,28 +453,21 @@ class PrinterService {
     required String restaurantName,
     required bool demoMode,
   }) async {
-    Socket? socket;
     try {
-      socket = await Socket.connect(
+      await sendPrinterBytes(
         host.trim(),
         port,
-        timeout: const Duration(seconds: 5),
+        buildTestBytes(
+          restaurantName: restaurantName,
+          demoMode: demoMode,
+        ),
       );
-      socket.add(buildTestBytes(
-        restaurantName: restaurantName,
-        demoMode: demoMode,
-      ));
-      await socket.flush().timeout(const Duration(seconds: 5));
-    } on SocketException {
+    } on PrinterSocketException catch (e) {
       throw PrinterException(
-        'Imprimante injoignable (${host.trim()}:$port).',
+        e.kind == 'timeout'
+            ? "L'imprimante ne répond pas (${host.trim()}:$port)."
+            : 'Imprimante injoignable (${host.trim()}:$port).',
       );
-    } on TimeoutException {
-      throw PrinterException(
-        "L'imprimante ne répond pas (${host.trim()}:$port).",
-      );
-    } finally {
-      await socket?.close();
     }
   }
 

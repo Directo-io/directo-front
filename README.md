@@ -126,3 +126,48 @@ as fallback. Printing is explicit-tap only, never auto, demo included.
 - Arabic: nav/tabs/pause translated with RTL; full UI translation
   is structured via `lib/ui/strings.dart` and can grow string by
   string. No kiosk/tablet lock by design (owner decision).
+
+## Multi-brand / multi-tenant (v1.2) + polish/features (v1.3)
+
+Tablet is brand/store/location aware: orders carry
+brandId/brandName/storeId/locationId (flat or nested payloads),
+brand chip on row/drawer/ticket/notification, Commandes brand
+filter chips, per-brand Produits catalogs, per-brand pause and
+per-store (brand x provider) pause with optimistic rollback,
+Compte section (tenant, locations, brands; rename in demo).
+Demo: 1 location, 4 brands x Uber+Deliveroo stores, per-brand
+tones/catalogs; pausing a brand/store stops its demo arrivals.
+
+Phase 2: store-offline banner + Rouvrir (demo: Paramètres ->
+"Simuler magasin hors ligne"), Historique payout recap (frais
+estimés) + refund/dispute section (demo rows badged DÉMO),
+review flywheel prompt after handoff, first-launch onboarding
+wizard (restaurant -> marques -> imprimante -> test), supplier
+cut-off reminder setting, loading skeleton / French error state
+with retry, touch targets >=56dp on key controls, large-text
+scaling honoured to 1.3x.
+
+### Assumed API contract for DirectoBack (Astra)
+
+Verified: Bearer auth, `GET /orders/list`,
+`POST /orders/:id/accept|reject|confirm|ready`, `totalCents`.
+Order payload should include `brandId`, `brandName`, `storeId`,
+`locationId` (flat preferred; nested `brand/store/location`
+objects also parsed).
+
+Assumed (tablet degrades gracefully until they exist):
+- `GET /brands` -> `[{id, name, open|paused, tone?, locationId,
+  location:{id,name}, stores:[{id|storeId, provider,
+  open|paused|status:"offline", externalId}]}]`
+  (fallback: brands derived from orders)
+- `POST /brands/:id/pause` `{paused: bool}` (tenant-scoped)
+- `POST /stores/:storeId/status` `{open: bool}` (one store only;
+  legacy `POST /stores/:provider/status` kept as fallback)
+- `PATCH /menu/items/:id/availability`
+  `{available, brandId?, storeId?}`
+- `POST /orders/:id/picked-up`
+- `POST /orders/:id/dispute` `{reason}` (refund contestation)
+- `POST /orders/:id/review-request` `{satisfied: bool}`
+  (happy -> Google review request, unhappy -> owner alert)
+- Payouts: tablet estimates fees (Uber 30%, Deliveroo 25%) until
+  a real `GET /payouts` exists.

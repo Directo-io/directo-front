@@ -9,6 +9,7 @@ import '../../domain/order.dart';
 import '../strings.dart';
 import '../widgets/order_detail.dart';
 import '../widgets/order_row.dart';
+import '../widgets/provider_badge.dart';
 
 /// Commandes: three tabs (En cours / Terminées / Annulées),
 /// search, one clean row per order. Tap a row → right drawer.
@@ -55,8 +56,10 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(ordersProvider);
     final settings = ref.watch(settingsProvider);
+    final brands = ref.watch(brandsProvider);
     final notifier = ref.read(ordersProvider.notifier);
-    final visible = state.filtered.where(_matchesQuery).toList();
+    final visible =
+        state.filteredFor(brands).where(_matchesQuery).toList();
     final strings = AppStrings(settings.language);
     final scheduled = state.orders
         .where((o) => o.isScheduled && !o.status.isDone)
@@ -78,7 +81,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                         OrderFilter.terminees => strings.terminees,
                         OrderFilter.annulees => strings.annulees,
                       },
-                      count: state.countFor(filter),
+                      count: state.countFor(filter, brands),
                       active: state.filter == filter,
                       alert: filter == OrderFilter.enCours &&
                           state.nouvellesCount > 0,
@@ -120,11 +123,85 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 ],
               ),
             ),
+            if (brands.length > 1)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    _BrandFilterChip(
+                      label: 'Toutes les marques',
+                      count: state.orders
+                          .where(OrderFilter.enCours.matches)
+                          .length,
+                      active: state.brandFilterId == null,
+                      onTap: () => notifier.setBrandFilter(null),
+                    ),
+                    for (final brand in brands)
+                      _BrandFilterChip(
+                        label: brand.shortName,
+                        brandId: brand.id,
+                        count: state.enCoursCountForBrand(brand),
+                        active: state.brandFilterId == brand.id,
+                        paused: !brand.open,
+                        onTap: () => notifier.setBrandFilter(
+                          state.brandFilterId == brand.id ? null : brand.id,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             for (final order in scheduled) _ScheduledBanner(order: order),
+            if (!settings.demoMode &&
+                state.error != null &&
+                state.orders.isNotEmpty)
+              Container(
+                width: double.infinity,
+                color: DirectoColors.warnBg,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(Icons.sync_problem_outlined,
+                        color: DirectoColors.warnText, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${state.error} '
+                        'Dernière synchronisation : '
+                        '${state.lastSync == null ? 'jamais' : '${state.lastSync!.hour.toString().padLeft(2, '0')}:${state.lastSync!.minute.toString().padLeft(2, '0')}'}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: DirectoColors.warnText,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => notifier.refresh(),
+                      child: const Text('Réessayer'),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
-              child: visible.isEmpty
+              child: (!settings.demoMode &&
+                      state.lastSync == null &&
+                      state.orders.isEmpty &&
+                      state.error == null)
+                  ? const _LoadingSkeleton()
+                  : (!settings.demoMode &&
+                          state.lastSync == null &&
+                          state.orders.isEmpty &&
+                          state.error != null)
+                      ? _ErrorState(
+                          message: state.error!,
+                          onRetry: () => notifier.refresh(),
+                        )
+                      : visible.isEmpty
                   ? _Empty(
-                      searching: _query.trim().isNotEmpty,
+                      searching: _query.trim().isNotEmpty || state.brandFilterId != null,
                       filter: state.filter,
                     )
                   : ListView.builder(
@@ -346,6 +423,190 @@ class _ScheduledBanner extends StatelessWidget {
               const Icon(Icons.chevron_right, color: DirectoColors.warnText),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Brand filter chip (Toutes + one per brand), RusHour-clean:
+/// pill, brand dot, en-cours count, paused brands dimmed.
+class _BrandFilterChip extends StatelessWidget {
+  const _BrandFilterChip({
+    required this.label,
+    required this.count,
+    required this.active,
+    required this.onTap,
+    this.brandId,
+    this.paused = false,
+  });
+
+  final String label;
+  final String? brandId;
+  final int count;
+  final bool active;
+  final bool paused;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active ? DirectoColors.ink : Colors.white,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: active ? DirectoColors.ink : DirectoColors.border,
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (brandId != null) ...<Widget>[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: brandDotColor(brandId!),
+                  ),
+                ),
+                const SizedBox(width: 7),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : DirectoColors.secondary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : DirectoColors.faint,
+                ),
+              ),
+              if (paused) ...<Widget>[
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.pause_circle_outline,
+                  size: 16,
+                  color: active ? Colors.white : const Color(0xFFB45309),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// First live poll in flight: skeleton rows instead of a blank
+/// board (kitchen must see the app is working).
+class _LoadingSkeleton extends StatelessWidget {
+  const _LoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      children: <Widget>[
+        const Padding(
+          padding: EdgeInsets.fromLTRB(28, 8, 28, 16),
+          child: Row(
+            children: <Widget>[
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 3),
+              ),
+              SizedBox(width: 12),
+              Text(
+                'Connexion au serveur, récupération des commandes…',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: DirectoColors.secondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (var i = 0; i < 5; i++)
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 28, vertical: 7),
+            height: 64,
+            decoration: BoxDecoration(
+              color: DirectoColors.panel,
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Live connection failed before any order arrived: French error
+/// + retry, never a silent blank screen.
+class _ErrorState extends StatelessWidget {
+  const _ErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.cloud_off_outlined,
+                size: 52, color: DirectoColors.red),
+            const SizedBox(height: 16),
+            const Text(
+              'Impossible de joindre le serveur',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: DirectoColors.ink,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '$message\nVérifiez l\'URL et le jeton dans Paramètres, '
+              'puis réessayez.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                height: 1.45,
+                color: DirectoColors.secondary,
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 56,
+              child: FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Réessayer'),
+              ),
+            ),
+          ],
         ),
       ),
     );

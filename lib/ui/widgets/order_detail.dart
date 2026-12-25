@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
+import '../../data/api_client.dart';
 import '../../data/providers.dart';
 import '../../domain/order.dart';
 import '../format.dart';
@@ -213,6 +214,8 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
             runSpacing: 8,
             children: <Widget>[
               ProviderBadge(provider: order.provider),
+              if (order.brandLabel.isNotEmpty)
+                BrandChip(label: order.brandLabel, brandId: order.brandId),
               Text(
                 order.displayNumber,
                 style: const TextStyle(
@@ -414,13 +417,16 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
             label: 'Remise au livreur',
             icon: Icons.delivery_dining,
             color: DirectoColors.ink,
-            onTap: () {
+            onTap: () async {
               notifier.markHandoff(order.id);
-              Navigator.of(context).pop();
+              final navigator = Navigator.of(context);
+              final messengerContext = context;
+              navigator.pop();
               showSnack(
-                context,
+                messengerContext,
                 'Commande ${order.displayNumber} remise au livreur.',
               );
+              await _reviewPrompt(messengerContext, ref, order);
             },
           ),
         OrderStatus.terminee => const _DoneBanner(
@@ -433,6 +439,75 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
           ),
       },
     );
+  }
+
+  /// Review flywheel: satisfied -> Google review request,
+  /// unhappy -> owner alert instead of a public 1-star.
+  /// Demo: snackbar. Live: POST /orders/:id/review-request
+  /// (assumed endpoint, see DirectoApiClient.requestReview).
+  Future<void> _reviewPrompt(
+    BuildContext context,
+    WidgetRef ref,
+    KitchenOrder order,
+  ) async {
+    if (!context.mounted) return;
+    final satisfied = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Le client semblait satisfait ?'),
+        content: Text(
+          'Commande ${order.displayNumber} terminée. '
+          'Client content : on lui demande un avis Google. '
+          'Souci : vous êtes alerté avant l\'avis public.',
+          style: const TextStyle(fontSize: 15.5, height: 1.45),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Plus tard'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Il y a eu un souci'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Client satisfait'),
+          ),
+        ],
+      ),
+    );
+    if (satisfied == null || !context.mounted) return;
+    if (ref.read(settingsProvider).demoMode) {
+      showSnack(
+        context,
+        satisfied
+            ? 'Démo : demande d\'avis Google envoyée au client.'
+            : 'Démo : alerte envoyée au patron, pas d\'avis public.',
+      );
+      return;
+    }
+    try {
+      await ref
+          .read(apiClientProvider)
+          .requestReview(order.id, satisfied);
+      if (context.mounted) {
+        showSnack(
+          context,
+          satisfied
+              ? 'Demande d\'avis envoyée au client.'
+              : 'Alerte envoyée au patron.',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(
+          context,
+          'Échec de l\'envoi : '
+          '${e is ApiException ? e.message : 'erreur réseau'}',
+        );
+      }
+    }
   }
 
   Widget _newActions(KitchenOrder order) {
