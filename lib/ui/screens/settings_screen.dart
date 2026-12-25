@@ -1117,7 +1117,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   autocorrect: false,
                   decoration: const InputDecoration(
                     labelText: 'URL du serveur DirectoBack',
-                    hintText: 'https://rosy-cardiac-idealness.ngrok-free.dev',
+                    hintText: 'https://directo-tablet-sandbox.onrender.com',
                     helperText: 'Sandbox par défaut (sans /api). Modifiable pour la production.',
                     prefixIcon: Icon(Icons.link, color: DirectoColors.faint),
                   ),

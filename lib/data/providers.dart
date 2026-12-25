@@ -33,7 +33,7 @@ export 'printer_service.dart' show PrinterKind, PrinterKindX;
 /// Everything configurable on the tablet. Immutable; use [copyWith].
 class AppSettings {
   const AppSettings({
-    this.baseUrl = 'https://rosy-cardiac-idealness.ngrok-free.dev',
+    this.baseUrl = 'https://directo-tablet-sandbox.onrender.com',
     this.accountId = '',
     this.restaurantName = 'Tacos & Co — Lyon 7e',
     this.demoMode = true,
@@ -58,7 +58,9 @@ class AppSettings {
     this.supplierCutoff = '16:00',
   });
 
-  /// DirectoBack base URL. Default = sandbox ngrok tunnel root (no /api), editable in Réglages for production.
+  /// DirectoBack base URL. Default = Render sandbox (no /api),
+  /// editable in Réglages for production. Free Render instance
+  /// sleeps after 15 min idle — first poll may cold-start.
   final String baseUrl;
 
   /// DirectoBack account id (owner brands/stores routes).
@@ -215,8 +217,15 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || _dirty) return;
+      // Migration: installs that persisted the old sandbox ngrok
+      // default move to the stable Render URL. A user-edited URL
+      // (anything else) is kept as-is.
+      final storedBaseUrl = prefs.getString('${_prefix}baseUrl');
       state = AppSettings(
-        baseUrl: prefs.getString('${_prefix}baseUrl') ?? state.baseUrl,
+        baseUrl: storedBaseUrl ==
+                'https://rosy-cardiac-idealness.ngrok-free.dev'
+            ? state.baseUrl
+            : (storedBaseUrl ?? state.baseUrl),
         accountId: prefs.getString('${_prefix}accountId') ?? '',
         restaurantName:
             prefs.getString('${_prefix}restaurantName') ?? state.restaurantName,

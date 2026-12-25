@@ -12,6 +12,20 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **1.4.4** — DirectoBack live on Render (PR #4, 5d8cd2e,
+  backend tests 62/62): default live base URL =
+  https://directo-tablet-sandbox.onrender.com (editable in
+  Réglages; installs that persisted the old ngrok default are
+  migrated automatically, user-edited URLs kept). ngrok header
+  still sent to ngrok hosts only. Live retest 2026-12-26:
+  Firebase sign-in 200, GET /orders/list?limit=10 → 200/10
+  orders, owner brands 200/6, stores 200/8 (first orders call
+  5.8s — Render free instance cold start; sleeps after 15 min
+  idle, always-on hosting needed before production; provider
+  webhook URLs still to migrate). Credentials used only in
+  local test script, never printed/committed/logged, copy
+  deleted. 50/50 tests. Photos only, no APK.
+
 - **1.4.3** — Sandbox live wiring: default live base URL =
   https://rosy-cardiac-idealness.ngrok-free.dev (tunnel root, no
   /api, editable in Réglages), ngrok header on ngrok hosts,
