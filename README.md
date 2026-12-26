@@ -24,7 +24,10 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
   idle, always-on hosting needed before production; provider
   webhook URLs still to migrate). Credentials used only in
   local test script, never printed/committed/logged, copy
-  deleted. 50/50 tests. Photos only, no APK.
+  deleted. 50/50 tests. Release APK built 2026-12-26
+  (com.directo.directo 1.4.4+13, 57MB, debug-signed;
+  in-app version label corrected 1.4.1→1.4.4; fresh
+  1280×800 screenshot set verified).
 
 - **1.4.3** — Sandbox live wiring: default live base URL =
   https://rosy-cardiac-idealness.ngrok-free.dev (tunnel root, no
