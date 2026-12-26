@@ -129,24 +129,24 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-              courier == null
-                  ? 'Livreur en attente d\'attribution'
-                  : eta == null
-                      ? courier
-                      : '$courier · arrivée ~$eta min',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: DirectoColors.ink,
-              ),
+                  courier == null
+                      ? 'Livreur en attente d\'attribution'
+                      : eta == null
+                          ? courier
+                          : '$courier · arrivée ~$eta min',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: DirectoColors.ink,
+                  ),
                 ),
                 if (order?.courierStatusLabel != null) ...<Widget>[
                   const SizedBox(height: 4),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                     decoration: BoxDecoration(
                       color: DirectoColors.warnBg,
                       borderRadius: BorderRadius.circular(999),
@@ -249,6 +249,23 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
                 ),
               ),
               StatusPill(status: order.status),
+              if (order.isScheduled)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: DirectoColors.warnBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'Programmée ${formatTime(order.scheduledFor!)}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: DirectoColors.warnText,
+                    ),
+                  ),
+                ),
               Text(
                 'Reçue à ${formatTime(order.receivedAt)}',
                 style: const TextStyle(
@@ -585,7 +602,7 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
           children: <Widget>[
             Expanded(
               child: SizedBox(
-                height: 56,
+                height: 48,
                 child: OutlinedButton.icon(
                   onPressed: () async {
                     try {
@@ -625,7 +642,7 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
             const SizedBox(width: 12),
             Expanded(
               child: SizedBox(
-                height: 56,
+                height: 48,
                 child: OutlinedButton.icon(
                   onPressed: () => _cancelFlow(order),
                   icon: const Icon(Icons.cancel_outlined, size: 20),

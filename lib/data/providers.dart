@@ -56,6 +56,7 @@ class AppSettings {
     this.supplierReminder = false,
     this.supplierName = '',
     this.supplierCutoff = '16:00',
+    this.rememberedEmail = '',
   });
 
   /// DirectoBack base URL. Default = Render sandbox (no /api),
@@ -120,6 +121,10 @@ class AppSettings {
   /// "HH:mm" local cut-off time.
   final String supplierCutoff;
 
+  /// Last login e-mail (prefill only; password/session stay in
+  /// Firebase Auth persistence, never stored by the app).
+  final String rememberedEmail;
+
   int toneForBrand(String brandName) => brandTones[brandName] ?? 1;
 
   /// True when a printer is selected and reachable in principle.
@@ -171,6 +176,7 @@ class AppSettings {
     bool? supplierReminder,
     String? supplierName,
     String? supplierCutoff,
+    String? rememberedEmail,
   }) {
     return AppSettings(
       baseUrl: baseUrl ?? this.baseUrl,
@@ -196,6 +202,7 @@ class AppSettings {
       supplierReminder: supplierReminder ?? this.supplierReminder,
       supplierName: supplierName ?? this.supplierName,
       supplierCutoff: supplierCutoff ?? this.supplierCutoff,
+      rememberedEmail: rememberedEmail ?? this.rememberedEmail,
     );
   }
 }
@@ -222,10 +229,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       // (anything else) is kept as-is.
       final storedBaseUrl = prefs.getString('${_prefix}baseUrl');
       state = AppSettings(
-        baseUrl: storedBaseUrl ==
-                'https://rosy-cardiac-idealness.ngrok-free.dev'
-            ? state.baseUrl
-            : (storedBaseUrl ?? state.baseUrl),
+        baseUrl:
+            storedBaseUrl == 'https://rosy-cardiac-idealness.ngrok-free.dev'
+                ? state.baseUrl
+                : (storedBaseUrl ?? state.baseUrl),
         accountId: prefs.getString('${_prefix}accountId') ?? '',
         restaurantName:
             prefs.getString('${_prefix}restaurantName') ?? state.restaurantName,
@@ -260,6 +267,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
             prefs.getString('${_prefix}supplierName') ?? state.supplierName,
         supplierCutoff:
             prefs.getString('${_prefix}supplierCutoff') ?? state.supplierCutoff,
+        rememberedEmail: prefs.getString('${_prefix}rememberedEmail') ?? '',
       );
     } catch (_) {
       // No persistence available: defaults (demo mode) still work.
@@ -299,6 +307,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         prefs.setBool('${_prefix}supplierReminder', s.supplierReminder),
         prefs.setString('${_prefix}supplierName', s.supplierName),
         prefs.setString('${_prefix}supplierCutoff', s.supplierCutoff),
+        prefs.setString('${_prefix}rememberedEmail', s.rememberedEmail),
       ]);
     } catch (_) {
       // Persistence is best-effort; in-memory state already applied.
@@ -338,6 +347,15 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     ));
     await _persist();
   }
+
+  /// Instant autosave (no Enregistrer hunt): demo toggle and
+  /// sound apply + persist the moment they flip.
+  void setDemoMode(bool value) => _update(state.copyWith(demoMode: value));
+
+  void setSoundOn(bool value) => _update(state.copyWith(soundOn: value));
+
+  void setRememberedEmail(String email) =>
+      _update(state.copyWith(rememberedEmail: email.trim()));
 
   void setAutoAccept(bool value) => _update(state.copyWith(autoAccept: value));
 
@@ -560,17 +578,36 @@ class OrdersState {
   /// printed on each order row (RusHour pattern). Historique keeps
   /// its own brand filter.
   List<KitchenOrder> filteredFor() {
-    final result = orders.where((o) => filter.matches(o)).toList()
-      ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+    final result = orders
+        .where((o) => filter.matches(o))
+        // Stale open orders (>6h) leave En cours entirely.
+        .where((o) => filter != OrderFilter.enCours || !o.isStale)
+        .toList()
+      ..sort((a, b) {
+        if (filter == OrderFilter.enCours) {
+          // Immediate first (newest first), then scheduled-quiet
+          // by fire time. Due scheduled counts as immediate.
+          final aq = a.scheduledQuiet, bq = b.scheduledQuiet;
+          if (aq != bq) return aq ? 1 : -1;
+          if (aq && bq) return a.scheduledFor!.compareTo(b.scheduledFor!);
+        }
+        return b.receivedAt.compareTo(a.receivedAt);
+      });
     return result;
   }
 
+  int get staleCount => orders.where((o) => o.isStale).length;
+
   List<KitchenOrder> get filtered => filteredFor();
 
-  int countFor(OrderFilter f) => orders.where(f.matches).length;
+  int countFor(OrderFilter f) => orders
+      .where(f.matches)
+      .where((o) => f != OrderFilter.enCours || !o.isStale)
+      .length;
 
-  int get nouvellesCount =>
-      orders.where((o) => o.status == OrderStatus.nouvelle).length;
+  int get nouvellesCount => orders
+      .where((o) => o.status == OrderStatus.nouvelle && o.alertDue)
+      .length;
 
   /// Lane views, oldest first (kitchen FIFO: longest-waiting on top).
   List<KitchenOrder> _lane(OrderStatus status) =>
@@ -697,6 +734,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   Timer? _watchdog;
   int _escalationLevel = 0;
   final Set<String> _courierLateAlerted = {};
+  final Set<String> _scheduledAlerted = {};
 
   bool _pollInFlight = false;
 
@@ -933,6 +971,10 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   }
 
   void _announceNewOrder(KitchenOrder order) {
+    // Scheduled: stay quiet until 15 min before fire time;
+    // watchdog announces then. Stale never rings.
+    if (!order.alertDue) return;
+    _scheduledAlerted.add(order.id);
     if (_settings.soundOn) {
       unawaited(_alert.newOrderAlert(tone: _toneForOrder(order)));
     }
@@ -967,8 +1009,18 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   void _watchdogTick() {
     if (!mounted) return;
     final settings = _settings;
-    final nouvelles =
-        state.orders.where((o) => o.status == OrderStatus.nouvelle).toList();
+    // Scheduled orders entering their 15-min window ring now.
+    for (final order in state.orders) {
+      if (order.status == OrderStatus.nouvelle &&
+          order.isScheduled &&
+          order.alertDue &&
+          !_scheduledAlerted.contains(order.id)) {
+        _announceNewOrder(order);
+      }
+    }
+    final nouvelles = state.orders
+        .where((o) => o.status == OrderStatus.nouvelle && o.alertDue)
+        .toList();
     if (nouvelles.isNotEmpty && settings.soundOn && settings.soundEscalation) {
       _escalationLevel++;
       final tone = _toneForOrder(nouvelles.first);
@@ -1326,8 +1378,9 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
     final ref = _ref;
     if (ref == null || _demo) return;
     try {
-      final brands = await ref.read(apiClientProvider).fetchBrands(
-          accountId: ref.read(settingsProvider).accountId);
+      final brands = await ref
+          .read(apiClientProvider)
+          .fetchBrands(accountId: ref.read(settingsProvider).accountId);
       if (!mounted || _demo || brands.isEmpty) return;
       _fromBackend = true;
       state = brands;
@@ -1399,7 +1452,8 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
       if (_pauseRemote != null) {
         await _pauseRemote(id, !open);
       } else {
-        await _ref!.read(apiClientProvider)
+        await _ref!
+            .read(apiClientProvider)
             .setBrandPaused(id, !open, stores: brand.stores);
       }
       return null;
@@ -1460,7 +1514,8 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
       if (_storeRemote != null) {
         await _storeRemote(storeId, open);
       } else {
-        await _ref!.read(apiClientProvider)
+        await _ref!
+            .read(apiClientProvider)
             .setStoreOpen(storeId, open, store: target);
       }
       return null;

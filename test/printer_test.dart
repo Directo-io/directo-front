@@ -33,7 +33,11 @@ void main() {
       demoMode: true,
     );
     expect(text, contains('#1043'));
-    expect(text, contains('Deliveroo'));
+    expect(text, contains('DELIVEROO'));
+    expect(text, contains('A preparer pour'));
+    expect(text, contains('Pas de couverts'));
+    expect(text, contains('Nombre de produits'));
+    expect(text, contains('Directo'));
     expect(text, contains('ALLERGIE ARACHIDE'));
     expect(text, contains('Sans oignon'));
     expect(text, contains('24,50 EUR'));

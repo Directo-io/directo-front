@@ -12,6 +12,29 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **1.5.0** — Scheduled orders (defensive aliases
+  scheduledFor/At, pickupAt, scheduledPickupAt, isScheduled;
+  badge Programmée HH:mm row+drawer, immediate first then
+  scheduled by fire time, ring held until 15 min before,
+  demo sample), demo/sound toggles instant autosave, stale
+  open orders >6h hidden from En cours (count note),
+  persistent login (Firebase session across restarts,
+  remembered e-mail prefill, mode/account/server persisted,
+  explicit logout only), UI clean (top bar declutter,
+  row hierarchy items prominent, search icon expand,
+  drawer secondary actions smaller). 52/52 tests, analyze
+  info-only. Backend scheduled field name still to confirm
+  with Astra. Ticket redesign RusHour-style (provider 3x,
+  big #, brand-location, placed/prepare-for, customer/
+  nouveau client, phone/code, pas de couverts, bold items,
+  modifiers - Sans..., discount, nombre produits, total
+  big, scheduled badge, QR -10% footer, Directo small).
+  Real Uber Eats/Deliveroo SVG logos (Simple Icons brand
+  paths, assets/branding; nominative aggregator
+  identification only) in row/drawer; ticket header is
+  provider name 3x (ESC/POS text). Inter font bundled
+  400/600/800 everywhere, tabular numbers prices/times.
+
 - **1.4.4** — DirectoBack live on Render (PR #4, 5d8cd2e,
   backend tests 62/62): default live base URL =
   https://directo-tablet-sandbox.onrender.com (editable in

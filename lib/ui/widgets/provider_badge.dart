@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/theme.dart';
 import '../../domain/order.dart';
 
-/// Provider logo mark (RusHour row pattern): a circular badge
-/// instead of a text pill, so staff recognise the platform by
-/// colour/shape at a glance. Drawn with Flutter widgets/painters
-/// (no downloaded trademark assets): green Uber Eats disc with
-/// white micro-wordmark, teal Deliveroo disc with a white
-/// kangaroo-ish glyph. The provider name stays available to
-/// screen readers via [Semantics].
+/// Real provider logo (official brand SVG paths via Simple
+/// Icons, assets/branding/*.svg) on a white disc. Trademark
+/// use is nominative: aggregator identification of order
+/// source only, no endorsement implied.
 class ProviderBadge extends StatelessWidget {
   const ProviderBadge({
     super.key,
@@ -20,8 +18,6 @@ class ProviderBadge extends StatelessWidget {
 
   final Provider provider;
   final bool dimmed;
-
-  /// Disc diameter. Rows use 40, the drawer a touch larger.
   final double size;
 
   @override
@@ -30,17 +26,18 @@ class ProviderBadge extends StatelessWidget {
     final badge = Container(
       width: size,
       height: size,
+      padding: EdgeInsets.all(size * (isUber ? 0.16 : 0.14)),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: isUber ? const Color(0xFF06C167) : DirectoColors.deliverooBg,
+        color: Colors.white,
+        border: Border.all(color: DirectoColors.border),
       ),
-      alignment: Alignment.center,
-      child: isUber
-          ? _UberEatsMark(size: size)
-          : CustomPaint(
-              size: Size.square(size * 0.72),
-              painter: const _DeliverooMarkPainter(),
-            ),
+      child: SvgPicture.asset(
+        isUber
+            ? 'assets/branding/uber-eats.svg'
+            : 'assets/branding/deliveroo.svg',
+        fit: BoxFit.contain,
+      ),
     );
     return Semantics(
       container: true,
@@ -51,124 +48,6 @@ class ProviderBadge extends StatelessWidget {
       ),
     );
   }
-}
-
-/// White "Uber / Eats" micro-wordmark stacked inside the green
-/// disc, echoing the round app-icon treatment.
-class _UberEatsMark extends StatelessWidget {
-  const _UberEatsMark({required this.size});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final fontSize = size * 0.24;
-    final style = TextStyle(
-      fontSize: fontSize,
-      height: 0.95,
-      fontWeight: FontWeight.w900,
-      letterSpacing: -0.4,
-      color: Colors.white,
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text('Uber', style: style),
-        Text('Eats', style: style),
-      ],
-    );
-  }
-}
-
-/// Simplified white kangaroo glyph for the teal disc: ears, head,
-/// leaning body, big foot and tail, drawn as filled paths.
-class _DeliverooMarkPainter extends CustomPainter {
-  const _DeliverooMarkPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.white;
-    Offset o(double x, double y) => Offset(x * size.width, y * size.height);
-    Path quad(List<(double, double)> pts) {
-      final path = Path()
-        ..moveTo(o(pts[0].$1, pts[0].$2).dx, o(pts[0].$1, pts[0].$2).dy);
-      for (var i = 1; i + 1 < pts.length; i += 2) {
-        final c = o(pts[i].$1, pts[i].$2);
-        final e = o(pts[i + 1].$1, pts[i + 1].$2);
-        path.quadraticBezierTo(c.dx, c.dy, e.dx, e.dy);
-      }
-      return path..close();
-    }
-
-    // Ears.
-    canvas.drawPath(
-      quad([
-        (0.34, 0.22),
-        (0.31, 0.02),
-        (0.41, 0.05),
-        (0.45, 0.14),
-        (0.43, 0.24)
-      ]),
-      paint,
-    );
-    canvas.drawPath(
-      quad([
-        (0.50, 0.20),
-        (0.49, 0.00),
-        (0.58, 0.04),
-        (0.60, 0.13),
-        (0.57, 0.22)
-      ]),
-      paint,
-    );
-    // Head + snout.
-    canvas.drawOval(Rect.fromPoints(o(0.30, 0.16), o(0.62, 0.42)), paint);
-    canvas.drawPath(
-      quad([
-        (0.52, 0.28),
-        (0.78, 0.30),
-        (0.76, 0.40),
-        (0.66, 0.47),
-        (0.52, 0.43)
-      ]),
-      paint,
-    );
-    // Body leaning forward to the big foot.
-    final body = Path()
-      ..moveTo(o(0.34, 0.36).dx, o(0.34, 0.36).dy)
-      ..quadraticBezierTo(o(0.58, 0.42).dx, o(0.58, 0.42).dy, o(0.56, 0.66).dx,
-          o(0.56, 0.66).dy)
-      ..quadraticBezierTo(o(0.56, 0.82).dx, o(0.56, 0.82).dy, o(0.72, 0.86).dx,
-          o(0.72, 0.86).dy)
-      ..lineTo(o(0.74, 0.96).dx, o(0.74, 0.96).dy)
-      ..lineTo(o(0.34, 0.96).dx, o(0.34, 0.96).dy)
-      ..quadraticBezierTo(o(0.24, 0.70).dx, o(0.24, 0.70).dy, o(0.34, 0.36).dx,
-          o(0.34, 0.36).dy)
-      ..close();
-    canvas.drawPath(body, paint);
-    // Tail sweeping back from the hip.
-    canvas.drawPath(
-      quad([
-        (0.30, 0.68),
-        (0.08, 0.82),
-        (0.04, 0.96),
-        (0.13, 0.97),
-        (0.22, 0.96),
-        (0.28, 0.84),
-        (0.38, 0.78)
-      ]),
-      paint,
-    );
-    // Eye cut-out in disc teal.
-    canvas.drawCircle(
-      o(0.50, 0.29),
-      size.width * 0.045,
-      Paint()..color = DirectoColors.deliverooBg,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_DeliverooMarkPainter oldDelegate) => false;
 }
 
 /// Status pill. "Prête" is solid green with a check (RusHour

@@ -73,15 +73,14 @@ class DirectoApiClient {
   }
 
   Future<Map<String, String>> get _headers async {
-        final token = await _tokenProvider?.call();
-        return {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          if (_isNgrokTunnel) 'ngrok-skip-browser-warning': '1',
-          if (token != null && token.isNotEmpty)
-            'Authorization': 'Bearer $token',
-        };
-      }
+    final token = await _tokenProvider?.call();
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (_isNgrokTunnel) 'ngrok-skip-browser-warning': '1',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   Uri _uri(String path) => Uri.parse('$_baseUrl$path');
 
@@ -178,7 +177,8 @@ class DirectoApiClient {
     await _send((headers) => _client.post(
           _uri('/orders/${Uri.encodeComponent(id)}/prep-stage'),
           headers: headers,
-          body: jsonEncode({'stage': stage.apiValue, if (delay != null) 'delay': delay}),
+          body: jsonEncode(
+              {'stage': stage.apiValue, if (delay != null) 'delay': delay}),
         ));
   }
 
@@ -254,8 +254,9 @@ class DirectoApiClient {
           _uri('/owner/accounts/${Uri.encodeComponent(account)}/stores'),
           headers: headers,
         ));
-    List<dynamic> listOf(dynamic v, String key) =>
-        v is List ? v : (v is Map && v[key] is List ? v[key] as List : const []);
+    List<dynamic> listOf(dynamic v, String key) => v is List
+        ? v
+        : (v is Map && v[key] is List ? v[key] as List : const []);
     final storesByBrand = <String, List<BrandStore>>{};
     for (final raw in listOf(storesRaw, 'stores').whereType<Map>()) {
       final s = raw.cast<String, dynamic>();
@@ -309,8 +310,7 @@ class DirectoApiClient {
   /// returns a page object {orders, nextCursor} (unlike the bare
   /// array from GET /orders/list). Owner/admin only; optional
   /// brandId/storeId filters, limit default 50.
-  Future<({List<KitchenOrder> orders, String? nextCursor})>
-      fetchOwnerOrders(
+  Future<({List<KitchenOrder> orders, String? nextCursor})> fetchOwnerOrders(
     String accountId, {
     String? brandId,
     String? storeId,
@@ -345,8 +345,7 @@ class DirectoApiClient {
   /// getNotifications: owner/admin, returns defaults if missing.
   /// Shape: {accountId, brandId, channels{email,inApp,push,sms,
   /// whatsapp}, events{...: bool}}.
-  Future<Map<String, dynamic>> fetchNotificationSettings(
-      String brandId) async {
+  Future<Map<String, dynamic>> fetchNotificationSettings(String brandId) async {
     final decoded = await _send((headers) => _client.get(
           _uri('/owner/brands/${Uri.encodeComponent(brandId)}/notifications'),
           headers: headers,
@@ -617,7 +616,10 @@ class DirectoApiClient {
     return KitchenOrder(
       id: id,
       displayNumber: _displayNumber(
-        json['displayNumber'] ?? json['displayId'] ?? json['orderNumber'] ?? json['number'],
+        json['displayNumber'] ??
+            json['displayId'] ??
+            json['orderNumber'] ??
+            json['number'],
         fallbackId: id,
       ),
       provider: providerFromApi(
@@ -631,21 +633,28 @@ class DirectoApiClient {
           (json['courierInfo'] is Map
               ? _personName(null, json['courierInfo'])
               : null),
-      courierEtaMinutes: _int(json['courierEtaMinutes'] ?? json['etaMinutes']) ??
-          (json['courierInfo'] is Map
-              ? _int((json['courierInfo'] as Map)['etaMinutes'])
-              : null),
+      courierEtaMinutes:
+          _int(json['courierEtaMinutes'] ?? json['etaMinutes']) ??
+              (json['courierInfo'] is Map
+                  ? _int((json['courierInfo'] as Map)['etaMinutes'])
+                  : null),
       uberCourierStatus: _string(json['uberCourierStatus']),
       items: items,
       totalCents: totalCents,
       currency: _string(json['currency']) ?? 'EUR',
       receivedAt: receivedAt,
       promisedAt: _date(
-        json['promisedAt'] ?? json['prepareFor'] ?? json['readyAt'] ?? json['expectedReadyAt'],
+        json['promisedAt'] ??
+            json['prepareFor'] ??
+            json['readyAt'] ??
+            json['expectedReadyAt'],
       ),
       prepMinutes: _int(json['prepMinutes'] ?? json['prepTimeMinutes']) ?? 15,
       note: _string(
-        json['note'] ?? json['orderNotes'] ?? json['notes'] ?? json['specialInstructions'],
+        json['note'] ??
+            json['orderNotes'] ??
+            json['notes'] ??
+            json['specialInstructions'],
       ),
       customerPhone: _string(
         json['customerPhone'] ?? json['phone'] ?? json['customer_phone'],
@@ -665,7 +674,53 @@ class DirectoApiClient {
           json['prep_stage'] ??
           json['stage'] ??
           json['providerStatus'])),
+      scheduledFor: _scheduledFor(json),
+      discountCents: (_int(json['discountCents'] ?? json['discount_cents']) ??
+              _eurosToCents(json['discount'] ?? json['discountAmount']) ??
+              0)
+          .abs(),
+      cutleryCount: _int(json['cutleryCount'] ??
+          json['cutlery'] ??
+          json['couverts'] ??
+          json['utensilsCount']),
     );
+  }
+
+  /// Scheduled fire time, defensive aliases (backend field name
+  /// unconfirmed): scheduledFor/At, pickupAt, scheduledPickupAt,
+  /// nested schedule{...}; isScheduled/orderType flags fall back
+  /// to promised/pickup fields. Null = ASAP.
+  static DateTime? _scheduledFor(Map<String, dynamic> json) {
+    for (final key in const [
+      'scheduledFor',
+      'scheduledAt',
+      'scheduledPickupAt',
+      'pickupAt',
+      'scheduled_for',
+      'scheduled_at',
+      'pickup_at',
+      'fireAt',
+      'prepareAt',
+    ]) {
+      final d = _date(json[key]);
+      if (d != null) return d;
+    }
+    final nested = json['schedule'] ?? json['scheduling'];
+    if (nested is Map) {
+      final d = _scheduledFor(nested.cast<String, dynamic>());
+      if (d != null) return d;
+    }
+    final flagged = json['isScheduled'] == true ||
+        json['scheduled'] == true ||
+        (_string(json['orderType'])?.toLowerCase().contains('schedul') ??
+            false);
+    if (flagged) {
+      return _date(json['promisedAt'] ??
+          json['expectedReadyAt'] ??
+          json['readyAt'] ??
+          json['prepareFor']);
+    }
+    return null;
   }
 
   /// Brand name from flat brandName, nested brand{name}, a plain

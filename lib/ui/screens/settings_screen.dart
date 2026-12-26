@@ -1118,7 +1118,8 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   decoration: const InputDecoration(
                     labelText: 'URL du serveur DirectoBack',
                     hintText: 'https://directo-tablet-sandbox.onrender.com',
-                    helperText: 'Sandbox par défaut (sans /api). Modifiable pour la production.',
+                    helperText:
+                        'Sandbox par défaut (sans /api). Modifiable pour la production.',
                     prefixIcon: Icon(Icons.link, color: DirectoColors.faint),
                   ),
                   style: _fieldStyle,
@@ -1131,9 +1132,10 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   decoration: const InputDecoration(
                     labelText: 'Identifiant du compte Directo (accountId)',
                     hintText: 'Coller l\'accountId fourni par Directo',
-                    helperText: 'Requis en live pour marques/magasins. Sandbox: valeur accountId du fichier sandbox-owner fourni par Astra.',
-                    prefixIcon: Icon(Icons.badge_outlined,
-                        color: DirectoColors.faint),
+                    helperText:
+                        'Requis en live pour marques/magasins. Sandbox: valeur accountId du fichier sandbox-owner fourni par Astra.',
+                    prefixIcon:
+                        Icon(Icons.badge_outlined, color: DirectoColors.faint),
                   ),
                   style: _fieldStyle,
                 ),
@@ -1142,17 +1144,25 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   icon: Icons.science_outlined,
                   title: 'Mode démo',
                   subtitle: 'Commandes simulées, sans connexion au serveur. '
-                      'Désactivez pour passer en production.',
-                  value: _demoMode,
-                  onChanged: (value) => setState(() => _demoMode = value),
+                      'Désactivez pour passer en production. Appliqué immédiatement.',
+                  value: settings.demoMode,
+                  onChanged: (value) {
+                    setState(() => _demoMode = value);
+                    notifier.setDemoMode(value); // instant autosave
+                    showSnack(context,
+                        value ? 'Mode démo activé' : 'Mode live activé');
+                  },
                 ),
                 const SizedBox(height: 14),
                 _SwitchRow(
                   icon: Icons.notifications_active_outlined,
                   title: 'Son des nouvelles commandes',
                   subtitle: 'Sonnerie à chaque commande Uber Eats ou Deliveroo',
-                  value: _soundOn,
-                  onChanged: (value) => setState(() => _soundOn = value),
+                  value: settings.soundOn,
+                  onChanged: (value) {
+                    setState(() => _soundOn = value);
+                    notifier.setSoundOn(value);
+                  },
                 ),
                 const SizedBox(height: 14),
                 _SwitchRow(
@@ -1337,7 +1347,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                 const SizedBox(height: 28),
                 Center(
                   child: Text(
-                    'Directo · Version 1.4.4'
+                    'Directo · Version 1.5.0'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: const TextStyle(
                       fontSize: 13,

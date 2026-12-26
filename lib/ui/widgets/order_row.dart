@@ -106,9 +106,7 @@ class OrderRow extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          order.isScheduled
-                              ? 'Prog. ${formatTime(order.scheduledFor!)}'
-                              : formatTime(order.receivedAt),
+                          formatTime(order.receivedAt),
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
@@ -149,11 +147,35 @@ class OrderRow extends StatelessWidget {
                             color: DirectoColors.ink,
                           ),
                         ),
-                        if (order.brandLabel.isNotEmpty) ...<Widget>[
+                        if (order.isScheduled) ...<Widget>[
                           const SizedBox(height: 5),
-                          BrandChip(
-                            label: order.brandLabel,
-                            brandId: order.brandId,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: DirectoColors.warnBg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'Programmée ${formatTime(order.scheduledFor!)}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: DirectoColors.warnText,
+                              ),
+                            ),
+                          ),
+                        ] else if (order.brandLabel.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 3),
+                          Text(
+                            order.brandLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: DirectoColors.faint,
+                            ),
                           ),
                         ],
                       ],
@@ -168,9 +190,9 @@ class OrderRow extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w500,
-                          color: DirectoColors.secondary,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: DirectoColors.ink,
                           height: 1.3,
                         ),
                       ),

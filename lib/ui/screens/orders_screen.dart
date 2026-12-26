@@ -23,6 +23,7 @@ class OrdersScreen extends ConsumerStatefulWidget {
 class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   Timer? _ticker;
   String _query = '';
+  bool _searchOpen = false;
 
   @override
   void initState() {
@@ -73,7 +74,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     final visible = state.filteredFor().where(_matchesQuery).toList();
     final strings = AppStrings(settings.language);
     final scheduled = state.orders
-        .where((o) => o.isScheduled && !o.status.isDone)
+        .where((o) => o.isScheduled && !o.status.isDone && !o.scheduledQuiet)
         .toList()
       ..sort((a, b) => a.scheduledFor!.compareTo(b.scheduledFor!));
 
@@ -101,27 +102,36 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                     const SizedBox(width: 10),
                   ],
                   const Spacer(),
-                  SizedBox(
-                    width: 340,
-                    child: TextField(
-                      onChanged: (value) => setState(() => _query = value),
-                      decoration: InputDecoration(
-                        hintText: strings.searchOrder,
-                        prefixIcon:
-                            Icon(Icons.search, color: DirectoColors.faint),
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 13,
+                  if (!_searchOpen)
+                    IconButton(
+                      tooltip: 'Rechercher',
+                      onPressed: () => setState(() => _searchOpen = true),
+                      icon: const Icon(Icons.search,
+                          color: DirectoColors.secondary),
+                    )
+                  else
+                    SizedBox(
+                      width: 260,
+                      child: TextField(
+                        autofocus: true,
+                        onChanged: (value) => setState(() => _query = value),
+                        decoration: InputDecoration(
+                          hintText: strings.searchOrder,
+                          prefixIcon:
+                              Icon(Icons.search, color: DirectoColors.faint),
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 13,
+                          ),
+                        ),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: DirectoColors.ink,
                         ),
                       ),
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: DirectoColors.ink,
-                      ),
                     ),
-                  ),
                   const SizedBox(width: 10),
                   SizedBox(
                     height: 48,
@@ -147,6 +157,20 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               ),
             ),
             for (final order in scheduled) _ScheduledBanner(order: order),
+            if (state.filter == OrderFilter.enCours && state.staleCount > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 0, 28, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${state.staleCount} ancienne(s) commande(s) de plus de 6 h masquée(s)',
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: DirectoColors.faint),
+                  ),
+                ),
+              ),
             if (!settings.demoMode &&
                 state.error != null &&
                 state.orders.isNotEmpty)

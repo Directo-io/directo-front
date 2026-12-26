@@ -233,6 +233,8 @@ class KitchenOrder {
     this.readyAt,
     this.scheduledFor,
     this.prepStage,
+    this.discountCents = 0,
+    this.cutleryCount,
   });
 
   /// Backend id (or demo id). Stable identity for selection/dedup.
@@ -338,8 +340,28 @@ class KitchenOrder {
   /// For scheduled orders: when preparation should start / the
   /// customer expects it. Null = ASAP order.
   final DateTime? scheduledFor;
+  final int discountCents;
+  final int? cutleryCount;
 
   bool get isScheduled => scheduledFor != null;
+
+  /// Minutes until the scheduled fire time (negative = due).
+  int? get scheduledInMinutes =>
+      scheduledFor?.difference(DateTime.now()).inMinutes;
+
+  /// True while a scheduled order should stay quiet: ring only
+  /// from 15 minutes before its fire time.
+  bool get scheduledQuiet =>
+      isScheduled &&
+      scheduledFor!.isAfter(DateTime.now().add(const Duration(minutes: 15)));
+
+  bool get alertDue => !status.isDone && !scheduledQuiet && !isStale;
+
+  /// Abandoned/sandbox leftovers: still open after 6h. Hidden
+  /// from En cours so retard 600+ min never pollutes service.
+  bool get isStale =>
+      !status.isDone &&
+      DateTime.now().difference(receivedAt) > const Duration(hours: 6);
 
   /// Ready >10 min without pickup = courier late.
   bool get courierLate =>
@@ -407,6 +429,8 @@ class KitchenOrder {
       readyAt: readyAt ?? this.readyAt,
       scheduledFor: scheduledFor,
       prepStage: prepStage ?? this.prepStage,
+      discountCents: discountCents,
+      cutleryCount: cutleryCount,
     );
   }
 }

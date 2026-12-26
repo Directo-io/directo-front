@@ -45,6 +45,11 @@ abstract final class DirectoColors {
   static const Color shadow = Color(0x14000000);
 }
 
+/// Tabular figures for prices/times (Inter tnum).
+const List<FontFeature> tabularFigures = <FontFeature>[
+  FontFeature.tabularFigures(),
+];
+
 abstract final class DirectoTheme {
   static ThemeData get light {
     const scheme = ColorScheme.light(
@@ -64,6 +69,7 @@ abstract final class DirectoTheme {
       scaffoldBackgroundColor: DirectoColors.bg,
       canvasColor: DirectoColors.bg,
       dividerColor: DirectoColors.border,
+      fontFamily: 'Inter',
       fontFamilyFallback: const <String>[
         'Roboto',
         'SF Pro Text',

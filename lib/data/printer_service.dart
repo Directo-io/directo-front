@@ -1,6 +1,5 @@
 import 'dart:async';
-import 'printer_socket_stub.dart'
-    if (dart.library.io) 'printer_socket_io.dart';
+import 'printer_socket_stub.dart' if (dart.library.io) 'printer_socket_io.dart';
 
 import 'package:flutter/services.dart';
 
@@ -106,8 +105,9 @@ class PrinterService {
 
   static const int _width = 42; // 80mm paper, Font A
 
-  /// Plain-text receipt, also used for the on-screen preview
-  /// when no printer is configured.
+  /// Plain-text receipt (preview), RusHour hierarchy, cleaner:
+  /// provider huge, big order #, brand-location, placed +
+  /// prepare-for, customer, items bold-style, total big.
   String buildReceiptText(
     KitchenOrder order, {
     required String restaurantName,
@@ -115,117 +115,203 @@ class PrinterService {
     String storefrontUrl = '',
   }) {
     final lines = <String>[];
-    String center(String s) {
-      if (s.length >= _width) return s;
-      final pad = (_width - s.length) ~/ 2;
-      return '${' ' * pad}$s';
-    }
-
+    String center(String s) =>
+        s.length >= _width ? s : '${' ' * ((_width - s.length) ~/ 2)}$s';
     String row(String left, String right) {
       final gap = _width - left.length - right.length;
       return gap <= 0 ? '$left $right' : '$left${' ' * gap}$right';
     }
 
-    String money(int cents) =>
-        '${(cents / 100).toStringAsFixed(2).replaceAll('.', ',')} EUR';
+    String money(int c) =>
+        '${(c / 100).toStringAsFixed(2).replaceAll('.', ',')} EUR';
+    String hm(DateTime t) =>
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    String dm(DateTime t) =>
+        '${t.day.toString().padLeft(2, '0')}/${t.month.toString().padLeft(2, '0')}';
+    final prepareFor = order.scheduledFor ??
+        order.promisedAt ??
+        order.receivedAt.add(Duration(minutes: order.prepMinutes));
 
-    final t = order.receivedAt;
-    final hh = t.hour.toString().padLeft(2, '0');
-    final mm = t.minute.toString().padLeft(2, '0');
-    final dd = t.day.toString().padLeft(2, '0');
-    final mo = t.month.toString().padLeft(2, '0');
-
-    // Brand first and big: in a multi-brand kitchen the ticket
-    // must say which storefront/menu this order belongs to.
-    if (order.brandName.trim().isNotEmpty) {
-      lines.add(center(order.brandName.trim().toUpperCase()));
+    lines.add(center(order.provider.label.toUpperCase()));
+    lines.add(center(order.displayNumber));
+    if (order.isScheduled) {
+      lines.add(center('*** PROGRAMMEE ${hm(order.scheduledFor!)} ***'));
     }
-    lines.add(center(restaurantName.toUpperCase()));
-    lines.add(center('DIRECTO - TICKET CUISINE'));
+    final brandLoc = order.brandName.trim().isNotEmpty
+        ? order.brandName.trim()
+        : restaurantName;
+    lines.add(center(brandLoc.toUpperCase()));
     if (demoMode) lines.add(center('*** DEMO ***'));
     lines.add('=' * _width);
-    lines.add(row('Commande ${order.displayNumber}', order.provider.label));
-    lines.add(row('Client : ${order.customerName}', '$dd/$mo $hh:$mm'));
     lines.add(row(
-        'Statut : ${order.status.label}', 'Prep. ${order.prepMinutes} min'));
-    if (order.courierName != null) {
-      lines.add('Livreur : ${order.courierName}');
-    }
+        'Commande passee', '${dm(order.receivedAt)} ${hm(order.receivedAt)}'));
+    lines.add(row('A preparer pour', hm(prepareFor)));
     lines.add('-' * _width);
-
+    lines.add(order.customerName.toUpperCase() +
+        (order.customerOrderCount == 0 ? '  (nouveau client)' : ''));
+    if (order.customerPhone?.trim().isNotEmpty ?? false) {
+      lines.add('Tel : ${order.customerPhone!.trim()}');
+    }
+    if (order.deliveryPin?.trim().isNotEmpty ?? false) {
+      lines.add('Code : ${order.deliveryPin!.trim()}');
+    }
+    lines.add(order.cutleryCount == null || order.cutleryCount == 0
+        ? 'Pas de couverts'
+        : 'Couverts : ${order.cutleryCount}');
+    if (order.courierName != null) lines.add('Livreur : ${order.courierName}');
+    lines.add('-' * _width);
     for (final item in order.items) {
-      lines.add(
-          row('${item.quantity} x ${item.name}', money(item.lineTotalCents)));
+      lines.add(row('${item.quantity} x ${item.name.toUpperCase()}',
+          money(item.lineTotalCents)));
       for (final mod in item.modifiers) {
-        final prefix = mod.isWarning ? '  !! ' : '  + ';
+        final prefix = mod.isWarning ? '  !! ' : '    - ';
         lines.add(mod.priceCents == 0
             ? '$prefix${mod.name}'
             : row('$prefix${mod.name}', money(mod.totalCents)));
       }
       final instr = item.instructions?.trim();
-      if (instr != null && instr.isNotEmpty) {
-        lines.add('  >> $instr');
-      }
+      if (instr != null && instr.isNotEmpty) lines.add('    >> $instr');
     }
-
     final note = order.note?.trim();
     if (note != null && note.isNotEmpty) {
       lines.add('-' * _width);
       lines.add('NOTE : $note');
     }
-
+    lines.add('-' * _width);
+    if (order.discountCents > 0) {
+      lines.add(row('Remise', '-${money(order.discountCents)}'));
+    }
+    lines.add(row('Nombre de produits', '${order.itemCount}'));
     lines.add('=' * _width);
     lines.add(row('TOTAL', money(order.totalCents)));
     lines.add('');
-    lines.add(center('Bon service !'));
-    if (demoMode) lines.add(center('(commande simulee - demo)'));
     final url = storefrontUrl.trim();
     if (url.isNotEmpty) {
-      lines.add('-' * _width);
       lines.add(center('-10% en direct sur'));
       lines.add(center(url));
       lines.add(center('[ QR code ]'));
     }
+    lines.add(center('Bon service ! - Directo'));
+    if (demoMode) lines.add(center('(commande simulee - demo)'));
     return lines.join('\n');
   }
 
-  /// ESC/POS bytes: init, CP858 codepage (French accents),
-  /// bold header, feed + partial cut.
+  /// ESC/POS bytes with real size hierarchy: provider 3x,
+  /// order # 3x, brand 2x, items/total bold 2x height, QR.
   List<int> buildEscPosBytes(
     KitchenOrder order, {
     required String restaurantName,
     required bool demoMode,
     String storefrontUrl = '',
   }) {
-    final text = buildReceiptText(
-      order,
-      restaurantName: restaurantName,
-      demoMode: demoMode,
-      storefrontUrl: storefrontUrl,
-    );
     final out = <int>[];
-    out.addAll([0x1B, 0x40]); // ESC @ init
-    out.addAll([0x1B, 0x74, 19]); // ESC t 19 = CP858
-    out.addAll([0x1B, 0x61, 1]); // center
-    out.addAll([0x1D, 0x21, 0x11]); // double width+height
-    if (order.brandLabel.isNotEmpty) {
-      out.addAll(_encode('${order.brandLabel.toUpperCase()}\n'));
+    void add(List<int> b) => out.addAll(b);
+    void text(String s) => add(_encode(s));
+    void center() => add([0x1B, 0x61, 1]);
+    void left() => add([0x1B, 0x61, 0]);
+    void size(int w, int h) => add([0x1D, 0x21, ((w - 1) << 4) | (h - 1)]);
+    void bold(bool on) => add([0x1B, 0x45, on ? 1 : 0]);
+    String hm(DateTime t) =>
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    String money(int c) =>
+        '${(c / 100).toStringAsFixed(2).replaceAll('.', ',')} EUR';
+    String row(String l, String r) {
+      final gap = _width - l.length - r.length;
+      return gap <= 0 ? '$l $r\n' : '$l${' ' * gap}$r\n';
     }
-    out.addAll(_encode('${order.displayNumber}\n'));
-    out.addAll([0x1D, 0x21, 0x00]); // normal size
-    out.addAll([0x1B, 0x61, 0]); // left
-    out.addAll([0x1B, 0x45, 1]); // bold on
-    out.addAll(_encode('$text\n'));
-    out.addAll([0x1B, 0x45, 0]); // bold off
+
+    final prepareFor = order.scheduledFor ??
+        order.promisedAt ??
+        order.receivedAt.add(Duration(minutes: order.prepMinutes));
+    add([0x1B, 0x40, 0x1B, 0x74, 19]); // init + CP858
+    center();
+    bold(true);
+    size(3, 3);
+    text('${order.provider.label.toUpperCase()}\n');
+    size(3, 3);
+    text('${order.displayNumber}\n');
+    if (order.isScheduled) {
+      size(2, 2);
+      text('PROGRAMMEE ${hm(order.scheduledFor!)}\n');
+    }
+    size(2, 1);
+    text(
+        '${(order.brandName.trim().isNotEmpty ? order.brandName.trim() : restaurantName).toUpperCase()}\n');
+    size(1, 1);
+    bold(false);
+    if (demoMode) text('*** DEMO ***\n');
+    left();
+    text('${'=' * _width}\n');
+    text(row('Commande passee',
+        '${order.receivedAt.day.toString().padLeft(2, '0')}/${order.receivedAt.month.toString().padLeft(2, '0')} ${hm(order.receivedAt)}'));
+    bold(true);
+    size(1, 2);
+    text(row('A preparer pour', hm(prepareFor)));
+    size(1, 1);
+    bold(false);
+    text('${'-' * _width}\n');
+    bold(true);
+    size(1, 2);
+    text(
+        '${order.customerName.toUpperCase()}${order.customerOrderCount == 0 ? ' (nouveau client)' : ''}\n');
+    size(1, 1);
+    bold(false);
+    if (order.customerPhone?.trim().isNotEmpty ?? false) {
+      text('Tel : ${order.customerPhone!.trim()}\n');
+    }
+    if (order.deliveryPin?.trim().isNotEmpty ?? false) {
+      text('Code : ${order.deliveryPin!.trim()}\n');
+    }
+    text(order.cutleryCount == null || order.cutleryCount == 0
+        ? 'Pas de couverts\n'
+        : 'Couverts : ${order.cutleryCount}\n');
+    if (order.courierName != null) text('Livreur : ${order.courierName}\n');
+    text('${'-' * _width}\n');
+    for (final item in order.items) {
+      bold(true);
+      size(1, 2);
+      text(row('${item.quantity} x ${item.name.toUpperCase()}',
+          money(item.lineTotalCents)));
+      size(1, 1);
+      bold(false);
+      for (final mod in item.modifiers) {
+        final prefix = mod.isWarning ? '  !! ' : '    - ';
+        text(mod.priceCents == 0
+            ? '$prefix${mod.name}\n'
+            : row('$prefix${mod.name}', money(mod.totalCents)));
+      }
+      final instr = item.instructions?.trim();
+      if (instr != null && instr.isNotEmpty) text('    >> $instr\n');
+    }
+    final note = order.note?.trim();
+    if (note != null && note.isNotEmpty) {
+      text('${'-' * _width}\nNOTE : $note\n');
+    }
+    text('${'-' * _width}\n');
+    if (order.discountCents > 0) {
+      text(row('Remise', '-${money(order.discountCents)}'));
+    }
+    text(row('Nombre de produits', '${order.itemCount}'));
+    text('${'=' * _width}\n');
+    bold(true);
+    size(2, 2);
+    center();
+    text('TOTAL ${money(order.totalCents)}\n');
+    left();
+    size(1, 1);
+    bold(false);
     final url = storefrontUrl.trim();
     if (url.isNotEmpty) {
-      out.addAll([0x1B, 0x61, 1]); // center
-      out.addAll(qrCodeBytes(url));
-      out.addAll(_encode('\n'));
-      out.addAll([0x1B, 0x61, 0]); // left
+      center();
+      text('-10% en direct sur\n$url\n');
+      add(qrCodeBytes(url));
+      text('\n');
     }
-    out.addAll([0x1B, 0x64, 4]); // feed 4 lines
-    out.addAll([0x1D, 0x56, 0x42, 0x00]); // partial cut
+    center();
+    text('Bon service ! - Directo\n');
+    if (demoMode) text('(commande simulee - demo)\n');
+    left();
+    add([0x1B, 0x64, 4, 0x1D, 0x56, 0x42, 0x00]);
     return out;
   }
 

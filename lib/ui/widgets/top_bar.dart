@@ -47,7 +47,7 @@ class TopBar extends ConsumerWidget {
           // piles up after the right cluster, leaving it short of
           // the right edge. One Spacer = cluster flush right.
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
+            constraints: const BoxConstraints(maxWidth: 240),
             child: Text(
               settings.restaurantName,
               maxLines: 1,
@@ -97,7 +97,7 @@ class TopBar extends ConsumerWidget {
               borderRadius: BorderRadius.circular(10),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 child: Text(
                   anyPaused ? 'EN PAUSE' : 'PAUSE',
                   style: const TextStyle(
@@ -217,7 +217,7 @@ class _AvatarMenu extends ConsumerWidget {
         const PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 1.4.4',
+            'Directo · Version 1.5.0',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,

@@ -23,6 +23,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _passwordVisible = false;
   bool _busy = false;
   String? _error;
+  bool _prefilled = false;
 
   @override
   void dispose() {
@@ -44,6 +45,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
     try {
       await ref.read(authServiceProvider).signIn(email, password);
+      // Persistent login: Firebase session survives restarts;
+      // remember e-mail for prefill. Explicit logout only clears.
+      ref.read(settingsProvider.notifier).setRememberedEmail(email);
       // Auth gate rebuilds to the app shell on auth-state change.
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -62,6 +66,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_prefilled) {
+      _prefilled = true;
+      final remembered = ref.read(settingsProvider).rememberedEmail;
+      if (remembered.isNotEmpty) _emailController.text = remembered;
+    }
     final auth = ref.watch(authServiceProvider);
     final firebaseReady = ref.watch(firebaseReadyProvider);
     return Scaffold(
@@ -109,7 +118,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 28),
-                if (!auth.isConfigured && firebaseReady.valueOrNull == false) ...<Widget>[
+                if (!auth.isConfigured &&
+                    firebaseReady.valueOrNull == false) ...<Widget>[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -150,8 +160,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   decoration: const InputDecoration(
                     labelText: 'E-mail du restaurant',
                     hintText: 'restaurant@exemple.fr',
-                    prefixIcon: Icon(Icons.mail_outline,
-                        color: DirectoColors.faint),
+                    prefixIcon:
+                        Icon(Icons.mail_outline, color: DirectoColors.faint),
                   ),
                   style: const TextStyle(
                     fontSize: 16.5,
@@ -173,10 +183,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     prefixIcon: const Icon(Icons.lock_outline,
                         color: DirectoColors.faint),
                     suffixIcon: IconButton(
-                      tooltip:
-                          _passwordVisible ? 'Masquer' : 'Afficher',
-                      onPressed: () => setState(
-                          () => _passwordVisible = !_passwordVisible),
+                      tooltip: _passwordVisible ? 'Masquer' : 'Afficher',
+                      onPressed: () =>
+                          setState(() => _passwordVisible = !_passwordVisible),
                       icon: Icon(
                         _passwordVisible
                             ? Icons.visibility_off_outlined
@@ -222,8 +231,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 SizedBox(
                   height: 60,
                   child: FilledButton(
-                    onPressed:
-                        (_busy || !auth.isConfigured) ? null : _signIn,
+                    onPressed: (_busy || !auth.isConfigured) ? null : _signIn,
                     style: FilledButton.styleFrom(
                       backgroundColor: DirectoColors.terracotta,
                       shape: RoundedRectangleBorder(
