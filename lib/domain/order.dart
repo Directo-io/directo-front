@@ -444,6 +444,9 @@ class MenuItem {
     required this.available,
     this.category = '',
     this.brandId,
+    this.imageUrl,
+    this.providerPrices = const {},
+    this.providerAvailability = const {},
   });
 
   final String id;
@@ -457,6 +460,13 @@ class MenuItem {
 
   /// Brand whose catalog this dish belongs to. Null = shared/legacy.
   final String? brandId;
+  final String? imageUrl;
+
+  /// Keys present = listed there; missing = no listing.
+  final Map<Provider, int> providerPrices;
+  final Map<Provider, String> providerAvailability;
+
+  List<Provider> get providers => providerPrices.keys.toList();
 
   MenuItem copyWith({bool? available}) {
     return MenuItem(
@@ -466,6 +476,9 @@ class MenuItem {
       available: available ?? this.available,
       category: category,
       brandId: brandId,
+      imageUrl: imageUrl,
+      providerPrices: providerPrices,
+      providerAvailability: providerAvailability,
     );
   }
 }

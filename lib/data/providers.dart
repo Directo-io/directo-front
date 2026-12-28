@@ -1207,22 +1207,74 @@ final ordersProvider = StateNotifierProvider<OrdersNotifier, OrdersState>(
 class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
   MenuNotifier(this._ref, {Future<void> Function(MenuItem)? remoteToggle})
       : _remoteToggle = remoteToggle,
-        super(DemoOrderGenerator().seedMenusByBrand());
+        super(DemoOrderGenerator().seedMenusByBrand()) {
+    final ref = _ref;
+    if (ref != null) {
+      ref.listen<AppSettings>(settingsProvider, (previous, next) {
+        if (!mounted || previous == null) return;
+        if (next.demoMode != previous.demoMode ||
+            next.accountId != previous.accountId ||
+            next.baseUrl != previous.baseUrl) {
+          if (next.demoMode) {
+            state = DemoOrderGenerator().seedMenusByBrand();
+          } else {
+            state = const {};
+            unawaited(refreshFromBackend());
+          }
+        }
+      });
+      ref.listen<List<Brand>>(brandsProvider, (previous, next) {
+        if (!mounted || ref.read(settingsProvider).demoMode) return;
+        final before = (previous ?? const []).map((b) => b.id).join(',');
+        final after = next.map((b) => b.id).join(',');
+        if (before != after) unawaited(refreshFromBackend());
+      });
+      if (!ref.read(settingsProvider).demoMode) {
+        unawaited(refreshFromBackend());
+      }
+    }
+  }
 
   final Ref? _ref;
   final Future<void> Function(MenuItem)? _remoteToggle;
+  bool _refreshing = false;
 
   List<MenuItem> itemsFor(String brandId) => state[brandId] ?? const [];
 
-  /// Flip one dish disponible/épuisé for one brand. Optimistic;
-  /// live mode calls the assumed availability endpoint with
-  /// brand/store context and rolls back on failure. Returns a
-  /// French error message, or null on success/demo.
+  /// Live: GET menu per brand (TABLET_MENU.md). Demo seed is
+  /// cleared first so live never shows fake catalogs.
+  Future<String?> refreshFromBackend() async {
+    final ref = _ref;
+    if (ref == null || ref.read(settingsProvider).demoMode) return null;
+    final accountId = ref.read(settingsProvider).accountId.trim();
+    if (accountId.isEmpty) return 'Compte non configuré dans Réglages.';
+    if (_refreshing) return null;
+    if (!ref.read(brandsProvider.notifier).fromBackend) return null;
+    _refreshing = true;
+    try {
+      final api = ref.read(apiClientProvider);
+      final next = <String, List<MenuItem>>{};
+      for (final brand in ref.read(brandsProvider)) {
+        next[brand.id] = await api.fetchMenu(accountId, brand.id);
+      }
+      if (mounted && !ref.read(settingsProvider).demoMode) state = next;
+      return null;
+    } catch (e) {
+      return e is ApiException
+          ? 'Menu non chargé : ${e.message}'
+          : 'Menu non chargé. Réessayez.';
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  /// Flip disponible/épuisé, scope all. Optimistic, then PATCH
+  /// (success checked even on 200) and re-read menu; 409 also
+  /// re-reads instead of trusting local state. Rollback on fail.
   Future<String?> toggle(String brandId, String itemId) async {
     MenuItem? changed;
-    final items = itemsFor(brandId);
     final next = [
-      for (final item in items)
+      for (final item in itemsFor(brandId))
         if (item.id == itemId)
           changed = item.copyWith(available: !item.available)
         else
@@ -1237,33 +1289,27 @@ class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
       if (_remoteToggle != null) {
         await _remoteToggle(item);
       } else if (ref != null) {
-        String? storeId;
-        for (final brand in ref.read(brandsProvider)) {
-          if (brand.id == brandId && brand.stores.isNotEmpty) {
-            storeId = brand.stores.first.storeId;
-          }
-        }
-        await ref.read(apiClientProvider).setMenuAvailability(
-              item.id,
-              item.available,
-              brandId: brandId,
-              storeId: storeId,
-            );
+        await ref
+            .read(apiClientProvider)
+            .setMenuAvailability(item.id, item.available, scope: 'all');
+        await refreshFromBackend();
       }
       return null;
     } catch (e) {
-      // Rollback: kitchen must not think a dish is 86'd when the
-      // platforms still sell it (or vice versa).
-      state = {
-        ...state,
-        brandId: [
-          for (final current in itemsFor(brandId))
-            if (current.id == itemId)
-              current.copyWith(available: !item.available)
-            else
-              current,
-        ],
-      };
+      if (e is ApiException && e.statusCode == 409) {
+        await refreshFromBackend();
+      } else {
+        state = {
+          ...state,
+          brandId: [
+            for (final current in itemsFor(brandId))
+              if (current.id == itemId)
+                current.copyWith(available: !item.available)
+              else
+                current,
+          ],
+        };
+      }
       return e is ApiException
           ? 'Échec de la mise à jour du produit : ${e.message}'
           : 'Échec de la mise à jour du produit. Réessayez.';

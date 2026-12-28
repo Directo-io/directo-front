@@ -37,6 +37,8 @@ agent-chat id 20); no production deployment.
 | Historique owner | `GET /owner/accounts/:accountId/orders?brandId&storeId&limit=50` | page object `{orders, nextCursor}` (not a bare array) |
 | Notifications marque | `GET` + `PUT /owner/brands/:brandId/notifications` | GET returns defaults if missing; PUT sends all five channels on first write, events map replaces |
 | Pause magasin Uber | `POST /uber/delivery/store/:externalId/update-store-status` | `{status: ONLINE\|PAUSED}` — **admin-gated, needs external id** |
+| Menu Produits | `GET /owner/accounts/:accountId/menu?brandId=` | bare array; opaque id; category Options; imageUrl?; providerPrices/providerAvailability keyed uber\|deliveroo, missing key = no listing; foreign brand 403 |
+| Disponibilité 86 | `PATCH /menu/items/:opaqueId/availability` | `{available, scope: all\|uber\|deliveroo}`; check `success` even on HTTP 200; re-read menu after + on 409 |
 | Ack sync Deliveroo | `POST /orders/:id/sync-status` | `{}` or `{status: succeeded\|failed, reason?, notes?}` → `{success, syncStatus}`; always JSON body, encoded order id |
 
 Kitchen progress uses `canonicalStatus` when present (PR #2,
@@ -75,9 +77,8 @@ refunds/brands/pause/store-status endpoints below.
    applies; expose `externalStoreId` in owner stores meanwhile.
 2. **`GET /me`** (uid, accountId, role) so the tablet stops asking
    for accountId in Réglages.
-3. **Unified 86**: `PATCH /menu/items/:id/availability
-   {available, brandId?, storeId?}` owner-scoped (provider routes
-   exist but admin-gated + need menu/site ids).
+3. ~~Unified 86~~ — delivered 2026-12-28 (TABLET_MENU.md),
+   wired in 1.5.1, live-verified both sandbox accounts.
 4. **Refunds**: `GET /refunds` (Deliveroo partner-fault webhook
    ingest + Uber Reporting sync) + `POST /orders/:id/dispute`.
 5. **Uber handoff** `POST /orders/:id/picked-up`; Deliveroo cancel

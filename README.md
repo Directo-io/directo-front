@@ -12,6 +12,25 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **1.5.1** — Produits wired to Astra TABLET_MENU contract
+  (DirectoBack codex/render-tablet-sandbox docs/TABLET_MENU.md):
+  live GET /owner/accounts/{accountId}/menu?brandId= per brand
+  (bare array, opaque ids, Options last, pictured rows,
+  providerPrices/providerAvailability, missing key = no
+  listing, differing provider prices shown), PATCH
+  /menu/items/{id}/availability {available, scope:"all"} with
+  success checked even on HTTP 200, menu re-read after change
+  and on 409, rollback on failure, demo catalogs cleared in
+  live mode. Live verified 2026-12-28 both sandbox accounts:
+  50/50/51 and 50/50/51 items, 30-31 pictured, Nectar de
+  mangue Uber-only / Limonade au citron Deliveroo-only on
+  dual brands, Eau plate Panuozzo off/on scope all synced
+  both providers and restored, foreign brand 403. 56/56
+  tests. Screenshots 19-produits-panuozzo / 20-produits-mythai
+  (1280x800 render, real fetched menu data/photos). No APK
+  (photos-only rule). Binaries skipped in git push (GitHub
+  App limit): screenshots, Inter TTF, APK.
+
 - **1.5.0** — Scheduled orders (defensive aliases
   scheduledFor/At, pickupAt, scheduledPickupAt, isScheduled;
   badge Programmée HH:mm row+drawer, immediate first then

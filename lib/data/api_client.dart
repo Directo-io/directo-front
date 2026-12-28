@@ -425,30 +425,75 @@ class DirectoApiClient {
         ));
   }
 
-  /// Toggle one dish's availability ("86").
-  /// ASSUMED unified endpoint PATCH /menu/items/:id/availability
-  /// {available, brandId?, storeId?} — pending Astra. Verified
-  /// provider routes exist but are admin-gated and need ids the
-  /// tablet does not hold: Uber POST
-  /// /uber/eats/stores/:storeId/menus/items/:itemId (payload =
-  /// Uber item object), Deliveroo POST
-  /// /deliveroo/menu/brands/:brandId/menus/:menuId/
-  /// item-unavailabilities/:siteId {item_unavailabilities:[...]}.
+  /// GET /owner/accounts/{accountId}/menu?brandId= — Astra
+  /// TABLET_MENU.md: bare array, opaque id, Options category,
+  /// providerPrices/providerAvailability keyed uber|deliveroo;
+  /// missing key = no listing. Foreign brand/account -> 403.
+  Future<List<MenuItem>> fetchMenu(String accountId, String brandId) async {
+    final decoded = await _send((headers) => _client.get(
+          _uri('/owner/accounts/${Uri.encodeComponent(accountId)}/menu'
+              '?brandId=${Uri.encodeQueryComponent(brandId)}'),
+          headers: headers,
+        ));
+    if (decoded is! List) {
+      throw const ApiException('Réponse serveur inattendue (menu)');
+    }
+    return decoded
+        .whereType<Map<dynamic, dynamic>>()
+        .map((raw) => parseMenuItem(raw.cast<String, dynamic>()))
+        .where((item) => item.id.isNotEmpty)
+        .toList();
+  }
+
+  static MenuItem parseMenuItem(Map<String, dynamic> json) {
+    Map<Provider, T> providerMap<T>(dynamic raw, T? Function(dynamic) parse) {
+      final result = <Provider, T>{};
+      if (raw is Map) {
+        for (final entry in raw.entries) {
+          final value = parse(entry.value);
+          if (value != null) {
+            result[providerFromApi(entry.key.toString())] = value;
+          }
+        }
+      }
+      return result;
+    }
+
+    return MenuItem(
+      id: _string(json['id'])?.trim() ?? '',
+      name: _string(json['name'])?.trim() ?? 'Produit',
+      priceCents: _int(json['priceCents']) ?? 0,
+      available: json['available'] == true,
+      category: _string(json['category'])?.trim() ?? '',
+      brandId: _string(json['brandId']),
+      imageUrl: _string(json['imageUrl']),
+      providerPrices: providerMap(json['providerPrices'], _int),
+      providerAvailability:
+          providerMap(json['providerAvailability'], _string),
+    );
+  }
+
+  /// PATCH /menu/items/{opaqueId}/availability
+  /// {available, scope: all|uber|deliveroo}. HTTP 200 can still
+  /// carry success:false (unverified/hidden listing) — that is a
+  /// failure, never shown as 86'd. Caller re-reads menu after
+  /// success and on 409.
   Future<void> setMenuAvailability(
     String itemId,
     bool available, {
-    String? brandId,
-    String? storeId,
+    String scope = 'all',
   }) async {
-    await _send((headers) => _client.patch(
+    final decoded = await _send((headers) => _client.patch(
           _uri('/menu/items/${Uri.encodeComponent(itemId)}/availability'),
           headers: headers,
-          body: jsonEncode({
-            'available': available,
-            if (brandId != null) 'brandId': brandId,
-            if (storeId != null) 'storeId': storeId,
-          }),
+          body: jsonEncode({'available': available, 'scope': scope}),
         ));
+    if (decoded is Map && decoded['success'] == false) {
+      throw ApiException(
+        _errorMessage(decoded) ??
+            'Disponibilité non confirmée par la plateforme.',
+      );
+    }
   }
 
   /// Legacy provider-wide pause. ASSUMED, pending Astra —

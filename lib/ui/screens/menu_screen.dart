@@ -29,10 +29,10 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     final menus = ref.watch(menuProvider);
     final brands = ref.watch(brandsProvider);
     // Catalog is per brand: selector really switches menu.
-    final brandId = (_brandId != null &&
-            brands.any((brand) => brand.id == _brandId))
-        ? _brandId!
-        : (brands.isEmpty ? '' : brands.first.id);
+    final brandId =
+        (_brandId != null && brands.any((brand) => brand.id == _brandId))
+            ? _brandId!
+            : (brands.isEmpty ? '' : brands.first.id);
     _activeBrandId = brandId;
     final items = menus[brandId] ?? const <MenuItem>[];
     final actives = items.where((i) => i.available).length;
@@ -61,6 +61,12 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
           .add(item);
     }
 
+    final categoryEntries = categories.entries.toList()
+      ..sort((a, b) {
+        if (a.key == 'Options') return 1;
+        if (b.key == 'Options') return -1;
+        return 0;
+      });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -143,10 +149,14 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
               ),
               const Spacer(),
               OutlinedButton.icon(
-                onPressed: () => showSnack(
-                  context,
-                  'Menu à jour sur Uber Eats et Deliveroo.',
-                ),
+                onPressed: () async {
+                  final error = await ref
+                      .read(menuProvider.notifier)
+                      .refreshFromBackend();
+                  if (!context.mounted) return;
+                  showSnack(context,
+                      error ?? 'Menu à jour sur Uber Eats et Deliveroo.');
+                },
                 icon: const Icon(Icons.sync, size: 19),
                 label: const Text('Mettre à jour'),
                 style: OutlinedButton.styleFrom(
@@ -183,7 +193,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
               : ListView(
                   padding: const EdgeInsets.only(bottom: 24),
                   children: <Widget>[
-                    for (final entry in categories.entries) ...<Widget>[
+                    for (final entry in categoryEntries) ...<Widget>[
                       Padding(
                         padding: const EdgeInsets.fromLTRB(28, 22, 28, 6),
                         child: Row(
@@ -297,6 +307,24 @@ class _ProductRow extends StatelessWidget {
         ),
         child: Row(
           children: <Widget>[
+            if (item.imageUrl != null && item.imageUrl!.isNotEmpty) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.network(
+                  item.imageUrl!,
+                  width: 56,
+                  height: 56,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: Icon(Icons.restaurant_menu,
+                        color: DirectoColors.faint),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -315,7 +343,7 @@ class _ProductRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${formatCents(item.priceCents)} · Uber Eats + Deliveroo',
+                    _providerLine(item),
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -342,4 +370,19 @@ class _ProductRow extends StatelessWidget {
       ),
     );
   }
+}
+
+
+String _providerLine(MenuItem item) {
+  if (item.providerPrices.isEmpty) {
+    return '${formatCents(item.priceCents)} · Uber Eats + Deliveroo';
+  }
+  final prices = item.providerPrices.values.toSet();
+  if (prices.length == 1) {
+    final labels = item.providers.map((p) => p.label).join(' + ');
+    return '${formatCents(item.priceCents)} · $labels';
+  }
+  return item.providerPrices.entries
+      .map((e) => '${e.key.label} ${formatCents(e.value)}')
+      .join(' · ');
 }
