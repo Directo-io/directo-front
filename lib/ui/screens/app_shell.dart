@@ -163,12 +163,13 @@ class _AppShellState extends ConsumerState<AppShell>
     final supplierDue = _supplierReminderDue(settings);
     // Never show the offline banner in demo mode.
     final showOffline = !settings.demoMode && !orders.online;
+    final kitchen = settings.kitchenMode && _index == 0;
 
     return Scaffold(
       backgroundColor: DirectoColors.bg,
       body: Column(
         children: <Widget>[
-          TopBar(),
+          if (!kitchen) TopBar(),
           if (showOffline)
             Container(
               width: double.infinity,
@@ -181,7 +182,7 @@ class _AppShellState extends ConsumerState<AppShell>
                   Expanded(
                     child: Text(
                       'HORS LIGNE — vérifiez la connexion.'
-                      '${orders.queuedCount > 0 ? ' ${orders.queuedCount} action(s) en attente de synchronisation.' : ' Les commandes peuvent être retardées.'}',
+                      '${orders.queuedCount > 0 ? ' ${orders.queuedCount} ${orders.queuedCount > 1 ? 'actions' : 'action'} en attente de synchronisation.' : ' Les commandes peuvent être retardées.'}',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -245,7 +246,7 @@ class _AppShellState extends ConsumerState<AppShell>
                 ],
               ),
             ),
-          if (supplierDue != null)
+          if (supplierDue != null && !kitchen)
             Container(
               width: double.infinity,
               color: DirectoColors.warnBg,
@@ -269,6 +270,7 @@ class _AppShellState extends ConsumerState<AppShell>
               ),
             ),
           Expanded(
+            key: ValueKey('shell-stack'),
             child: IndexedStack(
               index: _index,
               children: <Widget>[
@@ -278,7 +280,7 @@ class _AppShellState extends ConsumerState<AppShell>
               ],
             ),
           ),
-          _BottomNav(
+          if (!kitchen) _BottomNav(
             index: _index,
             nouvellesCount: orders.nouvellesCount,
             refundsUnread: refundsUnread,
@@ -383,7 +385,7 @@ class _NavItem extends StatelessWidget {
                         height: 20,
                         padding: EdgeInsets.symmetric(horizontal: 5),
                         decoration: BoxDecoration(
-                          color: DirectoColors.terracotta,
+                          color: DirectoColors.blue,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         alignment: Alignment.center,

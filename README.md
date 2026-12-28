@@ -5,13 +5,57 @@ designed for kitchen staff during a Friday rush. Premium kitchen-tablet UI (2.0.
 location selector, honest connection/printer/availability status and
 Pause; bottom nav (Commandes / Produits / Historique); kitchen cards or
 compact list; incoming-order takeover; right-side order drawer;
-multi-brand pause; printer autoscan (Wi-Fi + Bluetooth); light/dark.
+multi-brand pause; printer autoscan (Wi-Fi + Bluetooth);
+light interface only (2.1.0 refinement, no dark mode).
 French UI. Demo mode on by default; go live = demo off + Firebase
 email/password login (real auth only, no manual token).
 
 Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
+
+- **2.1.0** — Second UI/UX refinement pass (Youssef brief
+  2026-12-28, light only, no dark mode). Commandes defaults
+  to unified **En cours** (Nouvelles/Préparation/Prêtes/
+  Terminées/Annulées counts), urgency ranking (overdue /
+  waiting nouvelles / prête / courier ETA) with stable
+  on-screen positions (new orders first, no reshuffle while
+  interacting). Cards: allergy + client note pinned above
+  items (never clipped/truncated), expandable large orders
+  (+N articles · Tout afficher), differentiated timers
+  (accept wait / prep countdown / prête wait / courier late),
+  density **Confortable/Compact** persisted, list rows show
+  allergy/note + inline primary action. **Mode cuisine**
+  fullscreen KDS: chrome/financials hidden, larger items,
+  obvious Quitter, persisted per account+device. Strict
+  semantic colors: ember #F4511E brand/prep selection,
+  charcoal #201F1D selected filters/controls/neutral
+  actions, green accept everywhere (card/modal/drawer/list),
+  blue nouvelle, amber préparation, red overdue/refuse.
+  Header: one expandable status (service/platforms/printer/
+  availability), wider location name, demo clearly labelled.
+  Incoming modal: pinned warnings, item instructions,
+  waiting timer, queue count, busy guard. Produits: ~25%
+  compact horizontal cards, demo food photography (Unsplash,
+  demo-only; live uses provider imageUrl, elegant fallback),
+  charcoal selected filters, selection circles only in
+  dedicated Sélection multiple bulk mode. Motion 150-250ms,
+  reduced-motion respected. Récap reconciled: header = CA
+  du jour = dashboard CA (was all-dates total), net estimé
+  explained (CA - commissions estimées - remboursements),
+  equal-height tiles, hourly chart monetary Y-axis +
+  touch-selectable bars. Réglages IA deduped (no
+  Réglages/Paramètres/Compte duplicates, focused Sons /
+  Gestion des commandes / Affichage with layout+density+
+  Mode cuisine), natural French plurals, duplicate brand
+  chip removed. Contracts/auth/tenancy/printer unchanged,
+  no production config changed, no fake success. Tests:
+  see final count below. Screenshots 1280x800 web render
+  (not device) + 1024x600 / 1920x1080 + high-density:
+  your_files/directo-screenshots/refinement-v21/.
+  Binaries skipped in git push (GitHub App limit): APK,
+  PNG screenshots/icons, Inter TTF. Backend gaps unchanged:
+  docs/BACKEND_GAPS.md.
 
 - **2.0.0** — Complete UI/UX redesign (Youssef brief 2026-12-28)
   + Directo Mono logo pack integration. Central design system

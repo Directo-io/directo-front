@@ -37,11 +37,11 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('card shows timer, modifiers, note, primary action; dark ok', (tester) async {
+  testWidgets('card shows timer, modifiers, note, primary action; light', (tester) async {
     tester.view.physicalSize = Size(1280, 800); tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(wrap(SizedBox(width: 400, height: 300,
-      child: OrderCard(order: fixture(0))), dark: true));
+    await tester.pumpWidget(wrap(SizedBox(width: 400, height: 332,
+      child: OrderCard(order: fixture(0)))));
     await tester.pump();
     expect(find.text('#1000'), findsOneWidget);
     expect(find.textContaining('ALLERGIE'), findsOneWidget);

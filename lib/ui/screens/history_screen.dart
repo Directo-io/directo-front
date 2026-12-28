@@ -138,7 +138,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               Text(
                 _tab == _HistoryTab.remboursements
                     ? refunds.isEmpty ? formatCents(0) : '-${formatCents(refunds.fold<int>(0, (sum, r) => sum + r.amountCents))}'
-                    : formatCents(revenueCents),
+                    : _tab == _HistoryTab.recap
+                        ? '${formatCents(caTodayCents)} · CA du jour'
+                        : formatCents(revenueCents),
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
@@ -493,7 +495,7 @@ String buildRecapText(List<KitchenOrder> orders, String restaurantName) {
   final lines = <String>[
     'Récap Directo — $restaurantName',
     '${done.length} commandes terminées · ${money(revenue)}'
-        '${refused > 0 ? ' · $refused annulée(s)' : ''}',
+        '${refused > 0 ? ' · $refused ${refused > 1 ? 'annulées' : 'annulée'}' : ''}',
     '',
     'Par marque :',
     for (final e in groupBy(
@@ -524,17 +526,17 @@ class _HistoryTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: active ? DirectoColors.ink : DirectoColors.card,
-      borderRadius: BorderRadius.circular(999),
+      color: active ? DirectoColors.charcoal : DirectoColors.card,
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: active ? DirectoColors.ink : DirectoColors.border,
+              color: active ? DirectoColors.charcoal : DirectoColors.border,
               width: 1.5,
             ),
           ),
@@ -922,11 +924,15 @@ class _SourceBadge extends StatelessWidget {
 }
 
 /// Récap dashboard: real orders only, estimates labelled.
-class _RecapTab extends ConsumerWidget {
+class _RecapTab extends ConsumerStatefulWidget {
   _RecapTab({required this.orders});
   final List<KitchenOrder> orders;
+  @override ConsumerState<_RecapTab> createState() => _RecapTabState();
+}
+class _RecapTabState extends ConsumerState<_RecapTab> {
+  int? _selectedHour;
   static const Map<Provider, double> _feeRate = {Provider.uberEats: 0.30, Provider.deliveroo: 0.25};
-  @override Widget build(BuildContext context, WidgetRef ref) {
+  @override Widget build(BuildContext context) {
     final all = ref.watch(ordersProvider).orders;
     final refunds = ref.watch(refundsProvider).refunds;
     final now = DateTime.now();
@@ -950,9 +956,9 @@ class _RecapTab extends ConsumerWidget {
     for (final o in done) for (final i in o.items) products[i.name] = (products[i.name] ?? 0) + i.quantity;
     final best = products.entries.toList()..sort((a, b) => b.value - a.value);
     final name = ref.watch(settingsProvider).restaurantName;
-    final text = buildRecapText(orders, name);
+    final text = buildRecapText([...done, ...today.where((o) => o.status == OrderStatus.refusee)], name);
     Widget tile(String label, String value, String detail, [Color? color]) => Expanded(child: Container(
-      padding: EdgeInsets.all(18), decoration: BoxDecoration(color: DirectoColors.card,
+      height: 132, padding: EdgeInsets.all(18), decoration: BoxDecoration(color: DirectoColors.card,
         borderRadius: BorderRadius.circular(16), border: Border.all(color: DirectoColors.border)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: DirectoColors.faint)),
@@ -963,7 +969,7 @@ class _RecapTab extends ConsumerWidget {
         Text(detail, style: TextStyle(fontSize: 13, color: DirectoColors.secondary)),
       ])));
     return ListView(padding: EdgeInsets.fromLTRB(24, 8, 24, 28), children: [
-      Row(children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         tile("CHIFFRE D'AFFAIRES", formatCents(gross),
           delta == null ? 'Aucune donnée hier pour comparer' : '${delta >= 0 ? '+' : ''}${delta.toStringAsFixed(1).replaceAll('.', ',')} % vs hier'),
         SizedBox(width: 14),
@@ -975,24 +981,81 @@ class _RecapTab extends ConsumerWidget {
           'Annulations : $cancelled (${today.isEmpty ? '0' : (cancelled / today.length * 100).toStringAsFixed(1).replaceAll('.', ',')} %)',
           refundCents == 0 ? null : DirectoColors.red),
       ]),
+      SizedBox(height: 10),
+      Text(
+        'CA du jour : commandes terminées aujourd’hui. Net estimé = CA − commissions estimées (${formatCents(fees)}) − remboursements du jour (${formatCents(refundCents)}). Versements confirmés : plateformes.',
+        style: TextStyle(fontSize: 12.5, color: DirectoColors.secondary)),
       SizedBox(height: 14),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(flex: 3, child: Container(padding: EdgeInsets.all(20),
           decoration: BoxDecoration(color: DirectoColors.card, borderRadius: BorderRadius.circular(16),
             border: Border.all(color: DirectoColors.border)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text("Chiffre d'affaires par heure", style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: DirectoColors.ink)),
-            SizedBox(height: 20),
-            SizedBox(height: 150, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              for (var h = 8; h < 24; h++) Expanded(child: Padding(padding: EdgeInsets.symmetric(horizontal: 3),
-                child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  Tooltip(message: '${h}h · ${formatCents(hourly[h])}',
-                    child: Container(height: 110 * hourly[h] / maxHour,
-                      decoration: BoxDecoration(color: hourly[h] == 0 ? DirectoColors.panel : DirectoColors.terracotta,
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(5))))),
-                  SizedBox(height: 6),
-                  Text('${h}h', style: TextStyle(fontSize: 10.5, color: DirectoColors.faint)),
-                ]))),
+            Row(children: [
+              Expanded(child: Text("Chiffre d'affaires par heure",
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600,
+                  color: DirectoColors.ink))),
+              Text(_selectedHour == null
+                  ? 'Touchez une barre'
+                  : '${_selectedHour}h–${_selectedHour! + 1}h · ${formatCents(hourly[_selectedHour!])}',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700,
+                  color: _selectedHour == null
+                      ? DirectoColors.faint : DirectoColors.charcoal,
+                  fontFeatures: tabularFigures)),
+            ]),
+            SizedBox(height: 16),
+            SizedBox(height: 176, child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(width: 58, child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end, children: [
+                for (final fraction in [1.0, 0.5, 0.0])
+                  Text(formatCents((maxHour * fraction).round()),
+                    style: TextStyle(fontSize: 10.5,
+                      color: DirectoColors.faint,
+                      fontFeatures: tabularFigures)),
+                SizedBox(height: 18),
+              ])),
+              SizedBox(width: 10),
+              Expanded(child: Stack(children: [
+                Positioned.fill(bottom: 24, child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      Divider(height: 1, color: DirectoColors.border),
+                  ])),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  for (var h = 8; h < 24; h++)
+                    Expanded(child: InkWell(
+                      onTap: () => setState(() => _selectedHour = h),
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(height: 176, child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end, children: [
+                        Tooltip(
+                          message: '${h}h–${h + 1}h · ${formatCents(hourly[h])}',
+                          child: AnimatedContainer(
+                            duration: DirectoMotion.duration(context, 200),
+                            margin: EdgeInsets.symmetric(horizontal: 3),
+                            height: hourly[h] == 0
+                                ? 3 : 8 + 118 * hourly[h] / maxHour,
+                            decoration: BoxDecoration(
+                              color: hourly[h] == 0
+                                  ? DirectoColors.panel
+                                  : _selectedHour == h
+                                      ? DirectoColors.charcoal
+                                      : DirectoColors.terracotta,
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(5))))),
+                        SizedBox(height: 6),
+                        Text('${h}h', style: TextStyle(fontSize: 10.5,
+                          fontWeight: _selectedHour == h
+                              ? FontWeight.w800 : FontWeight.w500,
+                          color: _selectedHour == h
+                              ? DirectoColors.charcoal
+                              : DirectoColors.faint)),
+                      ])))),
+                ]),
+              ])),
             ])),
           ]))),
         SizedBox(width: 14),

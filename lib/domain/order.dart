@@ -385,6 +385,13 @@ class KitchenOrder {
       (note != null && note!.trim().isNotEmpty) ||
       items.any((item) => item.hasWarnings);
 
+  List<String> get allergyWarnings => [
+        for (final item in items)
+          for (final modifier in item.modifiers)
+            if (modifier.isWarning) modifier.name,
+      ];
+  bool get hasAllergy => allergyWarnings.isNotEmpty;
+
   /// Time since the order was received.
   Duration get elapsed => DateTime.now().difference(receivedAt);
 

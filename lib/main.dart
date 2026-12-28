@@ -37,13 +37,12 @@ class DirectoApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final language = ref.watch(settingsProvider.select((s) => s.language));
-    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
     return MaterialApp(
       title: 'Directo',
       debugShowCheckedModeBanner: false,
       theme: DirectoTheme.light,
-      darkTheme: DirectoTheme.dark,
-      themeMode: switch (themeMode) { 'dark' => ThemeMode.dark, 'light' => ThemeMode.light, _ => ThemeMode.system },
+      // Refinement pass is light-only by product decision.
+      themeMode: ThemeMode.light,
       locale: language == 'ar'
           ? Locale('ar', 'EG')
           : Locale('fr', 'FR'),
@@ -57,7 +56,7 @@ class DirectoApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       builder: (context, child) {
-        DirectoColors.dark = Theme.of(context).brightness == Brightness.dark;
+        DirectoColors.dark = false;
         // Large-text accessibility: honour system scaling up to
         // 1.3x (kitchen readability) without breaking tablet layout.
         final scaler = MediaQuery.textScalerOf(context);

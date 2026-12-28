@@ -1,4 +1,4 @@
-# Backend gaps for Astra (tablet 2.0.0, 2026-12-28)
+# Backend gaps for Astra (tablet 2.1.0, 2026-12-28)
 
 Tablet redesign is complete against existing contracts. These
 need DirectoBack work; tablet degrades honestly until then

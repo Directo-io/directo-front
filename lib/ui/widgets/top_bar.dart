@@ -19,16 +19,35 @@ class TopBar extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final brands = ref.watch(brandsProvider);
     final orders = ref.watch(ordersProvider);
-    final anyPaused = brands.any((b) => !b.open) || !settings.uberOpen || !settings.deliverooOpen;
-    final locations = <String>{for (final b in brands) if ((b.locationName ?? '').isNotEmpty) b.locationName!}.toList();
-    final location = settings.activeLocation.isNotEmpty ? settings.activeLocation
+    final anyPaused = brands.any((b) => !b.open) ||
+        !settings.uberOpen || !settings.deliverooOpen;
+    final locations = <String>{
+      for (final b in brands)
+        if ((b.locationName ?? '').isNotEmpty) b.locationName!
+    }.toList();
+    final location = settings.activeLocation.isNotEmpty
+        ? settings.activeLocation
         : (locations.isNotEmpty ? locations.first : settings.restaurantName);
-    // Honest health: unknown until first successful sync in live mode.
-    final (healthLabel, healthColor, healthIcon) = settings.demoMode
+    final critical = !settings.demoMode && !orders.online;
+    final (statusLabel, statusColor, statusIcon) = settings.demoMode
         ? ('Mode démo', DirectoColors.amber, Icons.science_outlined)
-        : !orders.online ? ('Hors ligne', DirectoColors.red, Icons.wifi_off)
-        : orders.lastSync == null ? ('Connexion…', DirectoColors.amber, Icons.sync)
-        : ('Connecté · ${formatTime(orders.lastSync!)}', DirectoColors.green, Icons.wifi);
+        : critical
+            ? ('Hors ligne', DirectoColors.red, Icons.wifi_off)
+            : orders.lastSync == null
+                ? ('Connexion…', DirectoColors.amber, Icons.sync)
+                : anyPaused
+                    ? ('Pause partielle', DirectoColors.amber,
+                        Icons.pause_circle_outline)
+                    : ('Ouvert · connecté', DirectoColors.green,
+                        Icons.check_circle_outline);
+    String providerState(Provider provider, bool open) {
+      final stores = brands.expand((b) => b.stores)
+          .where((s) => s.provider == provider).toList();
+      if (!open) return 'En pause';
+      if (stores.isEmpty) return 'Non connecté';
+      if (stores.any((s) => !s.open)) return 'Pause partielle';
+      return 'Connecté';
+    }
     return Container(height: 68, padding: EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(color: DirectoColors.card,
         border: Border(bottom: BorderSide(color: DirectoColors.border))),
@@ -36,51 +55,120 @@ class TopBar extends ConsumerWidget {
         DirectoLogo(height: 32),
         SizedBox(width: 20),
         PopupMenuButton<String>(tooltip: 'Établissement actif',
-          onSelected: (v) => ref.read(settingsProvider.notifier).setActiveLocation(v),
-          itemBuilder: (_) => [for (final l in (locations.isEmpty ? [settings.restaurantName] : locations))
-            PopupMenuItem(value: l, child: Row(children: [Icon(Icons.storefront_outlined, size: 20), SizedBox(width: 10), Text(l)]))],
-          child: Container(height: 48, padding: EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(color: DirectoColors.panel, borderRadius: BorderRadius.circular(12)),
+          onSelected: (v) =>
+            ref.read(settingsProvider.notifier).setActiveLocation(v),
+          itemBuilder: (_) => [
+            for (final l in (locations.isEmpty
+                ? [settings.restaurantName] : locations))
+              PopupMenuItem(value: l, child: Row(children: [
+                Icon(Icons.storefront_outlined, size: 20),
+                SizedBox(width: 10), Text(l)]))],
+          child: Container(height: 48,
+            padding: EdgeInsets.symmetric(horizontal: 14),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.storefront_outlined, size: 20, color: DirectoColors.secondary), SizedBox(width: 8),
-              ConstrainedBox(constraints: BoxConstraints(maxWidth: 190),
-                child: Text(location, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: DirectoColors.ink))),
-              Icon(Icons.expand_more, size: 20, color: DirectoColors.faint)]))),
+              Icon(Icons.storefront_outlined, size: 20,
+                color: DirectoColors.secondary),
+              SizedBox(width: 8),
+              ConstrainedBox(constraints: BoxConstraints(maxWidth: 300),
+                child: Text(location, maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: DirectoColors.ink))),
+              Icon(Icons.expand_more, size: 20,
+                color: DirectoColors.faint)]))),
         Spacer(),
-        _HealthPill(icon: healthIcon, label: healthLabel, color: healthColor),
-        SizedBox(width: 8),
-        _HealthPill(icon: Icons.print_outlined,
-          label: settings.hasPrinter ? 'Imprimante' : 'Sans imprimante',
-          color: settings.hasPrinter ? DirectoColors.green : DirectoColors.faint),
-        SizedBox(width: 8),
-        _HealthPill(icon: anyPaused ? Icons.pause_circle_outline : Icons.check_circle_outline,
-          label: anyPaused ? 'Partiellement en pause' : 'Ouvert',
-          color: anyPaused ? DirectoColors.amber : DirectoColors.green),
+        PopupMenuButton<String>(
+          tooltip: 'État du service',
+          offset: Offset(0, 54),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14)),
+          itemBuilder: (_) => [
+            PopupMenuItem(enabled: false, child: _StatusLine(
+              icon: statusIcon, color: statusColor, label: 'Service',
+              value: settings.demoMode
+                  ? 'Mode démo — données simulées'
+                  : critical ? 'Hors ligne'
+                  : orders.lastSync == null ? 'Connexion en cours…'
+                  : 'Connecté · synchronisé à ${formatTime(orders.lastSync!)}')),
+            PopupMenuItem(enabled: false, child: _StatusLine(
+              icon: Icons.delivery_dining,
+              color: settings.uberOpen
+                  ? DirectoColors.green : DirectoColors.amber,
+              label: 'Uber Eats',
+              value: providerState(Provider.uberEats, settings.uberOpen))),
+            PopupMenuItem(enabled: false, child: _StatusLine(
+              icon: Icons.delivery_dining,
+              color: settings.deliverooOpen
+                  ? DirectoColors.green : DirectoColors.amber,
+              label: 'Deliveroo',
+              value: providerState(
+                Provider.deliveroo, settings.deliverooOpen))),
+            PopupMenuItem(enabled: false, child: _StatusLine(
+              icon: Icons.print_outlined,
+              color: settings.hasPrinter
+                  ? DirectoColors.green : DirectoColors.faint,
+              label: 'Imprimante',
+              value: settings.hasPrinter
+                  ? settings.printerLabel : 'Aucune imprimante')),
+            PopupMenuItem(enabled: false, child: _StatusLine(
+              icon: anyPaused
+                  ? Icons.pause_circle_outline
+                  : Icons.check_circle_outline,
+              color: anyPaused
+                  ? DirectoColors.amber : DirectoColors.green,
+              label: 'Disponibilité',
+              value: anyPaused ? 'Pause partielle' : 'Ouvert')),
+          ],
+          child: Container(height: 48,
+            padding: EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: critical ? Color(0xFFFEE2E2) : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: critical
+                  ? DirectoColors.red : DirectoColors.border)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 9, height: 9, decoration: BoxDecoration(
+                shape: BoxShape.circle, color: statusColor)),
+              SizedBox(width: 9),
+              Text(statusLabel, style: TextStyle(fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: critical
+                    ? DirectoColors.red : DirectoColors.secondary)),
+              SizedBox(width: 4),
+              Icon(Icons.expand_more, size: 19,
+                color: DirectoColors.faint)]))),
         SizedBox(width: 12),
-        SizedBox(height: 48, child: FilledButton.icon(onPressed: () => showPauseModal(context),
+        SizedBox(height: 48, child: FilledButton.icon(
+          onPressed: () => showPauseModal(context),
           icon: Icon(anyPaused ? Icons.play_arrow : Icons.pause, size: 20),
-          label: Text(anyPaused ? 'EN PAUSE' : 'Pause', style: TextStyle(fontWeight: FontWeight.w700)),
-          style: FilledButton.styleFrom(backgroundColor: anyPaused ? DirectoColors.amber : DirectoColors.ink,
-            foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))))),
+          label: Text(anyPaused ? 'EN PAUSE' : 'Pause',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+          style: FilledButton.styleFrom(
+            backgroundColor: anyPaused
+                ? DirectoColors.amber : DirectoColors.charcoal,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12))))),
         SizedBox(width: 12),
         _AvatarMenu(restaurantName: settings.restaurantName),
       ]));
   }
 }
 
-class _HealthPill extends StatelessWidget {
-  _HealthPill({required this.icon, required this.label, required this.color});
-  final IconData icon; final String label; final Color color;
-  @override Widget build(BuildContext context) => Tooltip(message: label,
-    child: Container(height: 40, padding: EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(color: DirectoColors.panel, borderRadius: BorderRadius.circular(10)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
-        SizedBox(width: 8), Icon(icon, size: 18, color: DirectoColors.secondary), SizedBox(width: 6),
-        ConstrainedBox(constraints: BoxConstraints(maxWidth: 118),
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: DirectoColors.secondary)))])));
+class _StatusLine extends StatelessWidget {
+  _StatusLine({required this.icon, required this.color,
+    required this.label, required this.value});
+  final IconData icon; final Color color;
+  final String label; final String value;
+  @override Widget build(BuildContext context) => SizedBox(width: 340,
+    child: Row(children: [
+      Icon(icon, size: 20, color: color), SizedBox(width: 12),
+      SizedBox(width: 110, child: Text(label, style: TextStyle(
+        fontWeight: FontWeight.w700, color: DirectoColors.ink))),
+      Expanded(child: Text(value, style: TextStyle(
+        color: DirectoColors.secondary))),
+    ]));
 }
 
 class _AvatarMenu extends ConsumerWidget {
@@ -163,7 +251,7 @@ class _AvatarMenu extends ConsumerWidget {
         ),
         PopupMenuItem<String>(
           value: 'parametres',
-          child: _MenuRow(icon: Icons.settings_outlined, label: 'Paramètres'),
+          child: _MenuRow(icon: Icons.settings_outlined, label: 'Réglages'),
         ),
         PopupMenuDivider(),
         PopupMenuItem<String>(
@@ -182,7 +270,7 @@ class _AvatarMenu extends ConsumerWidget {
         PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 2.0.0',
+            'Directo · Version 2.1.0',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
@@ -192,10 +280,10 @@ class _AvatarMenu extends ConsumerWidget {
         ),
       ],
       child: Container(
-        width: 40,
-        height: 40,
+        width: 48,
+        height: 48,
         decoration: BoxDecoration(
-          color: DirectoColors.ink,
+          color: DirectoColors.charcoal,
           shape: BoxShape.circle,
         ),
         alignment: Alignment.center,
@@ -456,7 +544,7 @@ class _BrandRow extends StatelessWidget {
           SizedBox(width: 12),
           Material(
             color:
-                brand.open ? Color(0xFF1F9D55) : Color(0xFFF59E0B),
+                brand.open ? DirectoColors.green : DirectoColors.amber,
             borderRadius: BorderRadius.circular(999),
             child: InkWell(
               onTap: onToggle,

@@ -15,6 +15,9 @@ abstract final class DirectoColors {
   static Color get faint => dark ? const Color(0xFF71717A) : const Color(0xFFA1A1AA);
   static const Color terracotta = Color(0xFFF4511E); // Mono pack ember
   static const Color orange = terracotta;
+  static const Color charcoal = Color(0xFF201F1D);
+  static const Color accept = green;
+  static const Color selected = charcoal;
   static Color get terracottaSoftBorder => dark ? const Color(0xFF7A2E1B) : const Color(0xFFFFC4B2);
   static const Color green = Color(0xFF15803D);
   static const Color red = Color(0xFFDC2626);
@@ -69,7 +72,7 @@ abstract final class DirectoTheme {
     final scheme = ColorScheme(
       brightness: isDark ? Brightness.dark : Brightness.light,
       primary: DirectoColors.terracotta, onPrimary: Colors.white,
-      secondary: DirectoColors.green, onSecondary: Colors.white,
+      secondary: DirectoColors.charcoal, onSecondary: Colors.white,
       error: DirectoColors.red, onError: Colors.white,
       surface: isDark ? Color(0xFF17191E) : Colors.white, onSurface: isDark ? Color(0xFFF4F4F5) : Color(0xFF18181B),
       outline: isDark ? Color(0xFF2A2D34) : Color(0xFFE4E6EB),
@@ -108,6 +111,20 @@ abstract final class DirectoTheme {
         trackColor: WidgetStateProperty.resolveWith((s) =>
             s.contains(WidgetState.selected) ? DirectoColors.green : borderC),
         trackOutlineColor: WidgetStateProperty.all(Colors.transparent)),
+      chipTheme: ChipThemeData(
+        backgroundColor: cardC, selectedColor: DirectoColors.charcoal,
+        disabledColor: borderC, checkmarkColor: Colors.white,
+        labelStyle: TextStyle(color: inkC, fontWeight: FontWeight.w600),
+        secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        side: BorderSide(color: borderC),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+      segmentedButtonTheme: SegmentedButtonThemeData(style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? DirectoColors.charcoal : cardC),
+        foregroundColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? Colors.white : secC),
+        side: WidgetStateProperty.all(BorderSide(color: borderC)),
+        minimumSize: WidgetStateProperty.all(const Size(48, 48)))),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: isDark ? const Color(0xFFF4F4F5) : const Color(0xFF18181B),
         contentTextStyle: TextStyle(color: isDark ? Colors.black : Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
@@ -127,4 +144,12 @@ abstract final class DirectoTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
     );
   }
+}
+
+abstract final class DirectoMotion {
+  static Duration duration(BuildContext context, [int ms = 200]) =>
+      MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : Duration(milliseconds: ms.clamp(150, 250));
+  static const Curve curve = Curves.easeOutCubic;
 }

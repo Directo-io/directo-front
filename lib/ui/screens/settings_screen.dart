@@ -26,10 +26,10 @@ extension SettingsSectionX on SettingsSection {
         SettingsSection.imprimantes => 'Imprimantes',
         SettingsSection.sons => 'Sons et notifications',
         SettingsSection.commandes => 'Gestion des commandes',
-        SettingsSection.apparence => 'Apparence',
+        SettingsSection.apparence => 'Affichage',
         SettingsSection.utilisateurs => 'Utilisateurs et permissions',
         SettingsSection.aide => 'Aide et assistance',
-        SettingsSection.parametres => 'Paramètres',
+        SettingsSection.parametres => 'Général',
       };
 
   IconData get icon => switch (this) {
@@ -59,7 +59,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late SettingsSection _section = widget.section;
+  late SettingsSection _section = widget.section == SettingsSection.parametres ? SettingsSection.etablissement : widget.section;
   @override Widget build(BuildContext context) {
     return Scaffold(backgroundColor: DirectoColors.bg, body: Row(children: [
       Material(color: DirectoColors.card, child: SizedBox(width: 292,
@@ -71,7 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Text('Réglages', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: DirectoColors.ink)),
           ])),
           Expanded(child: ListView(padding: EdgeInsets.symmetric(horizontal: 12), children: [
-            for (final section in SettingsSection.values)
+            for (final section in SettingsSection.values.where((s) => s != SettingsSection.parametres))
               Padding(padding: EdgeInsets.only(bottom: 2), child: Material(
                 color: section == _section ? DirectoColors.panel : Colors.transparent,
                 borderRadius: BorderRadius.circular(12),
@@ -103,7 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               });
           }),
           Padding(padding: EdgeInsets.all(16),
-            child: Text('Directo · Version 2.0.0', style: TextStyle(fontSize: 12.5, color: DirectoColors.faint))),
+            child: Text('Directo · Version 2.1.0', style: TextStyle(fontSize: 12.5, color: DirectoColors.faint))),
         ]))),
       VerticalDivider(width: 1, color: DirectoColors.border),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -115,7 +115,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SettingsSection.imprimantes => _ImprimantesSection(),
           SettingsSection.apparence => _ApparenceSection(),
           SettingsSection.aide => _AideSection(),
-          SettingsSection.utilisateurs => ListView(padding: EdgeInsets.all(28), children: [_RecapPinCard(), SizedBox(height: 16), _AccountSection()]),
+          SettingsSection.utilisateurs => ListView(padding: EdgeInsets.all(28), children: [_RecapPinCard()]),
+          SettingsSection.sons => _SonsSection(),
+          SettingsSection.commandes => _CommandesSection(),
           _ => _ParametresSection(),
         }),
       ])),
@@ -129,26 +131,103 @@ class _ApparenceSection extends ConsumerWidget {
     final notifier = ref.read(settingsProvider.notifier);
     Widget row(String title, String subtitle, Widget trailing) => Container(
       padding: EdgeInsets.all(20), margin: EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(color: DirectoColors.card, borderRadius: BorderRadius.circular(16),
+      decoration: BoxDecoration(color: DirectoColors.card,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: DirectoColors.border)),
-      child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: DirectoColors.ink)),
-        SizedBox(height: 4), Text(subtitle, style: TextStyle(fontSize: 14, color: DirectoColors.secondary))])),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+          Text(title, style: TextStyle(fontSize: 16.5,
+            fontWeight: FontWeight.w600, color: DirectoColors.ink)),
+          SizedBox(height: 4),
+          Text(subtitle, style: TextStyle(fontSize: 14,
+            color: DirectoColors.secondary))])),
         trailing]));
     return ListView(padding: EdgeInsets.all(28), children: [
-      row('Thème', 'Clair, sombre, ou selon la tablette.',
+      row('Affichage des commandes',
+        'Cartes lisibles de loin, ou liste compacte pour les gros volumes.',
         SegmentedButton<String>(segments: [
-          ButtonSegment(value: 'light', label: Text('Clair'), icon: Icon(Icons.light_mode_outlined)),
-          ButtonSegment(value: 'dark', label: Text('Sombre'), icon: Icon(Icons.dark_mode_outlined)),
-          ButtonSegment(value: 'system', label: Text('Auto'), icon: Icon(Icons.brightness_auto_outlined))],
-          selected: {settings.themeMode}, showSelectedIcon: false,
-          onSelectionChanged: (v) => notifier.setThemeMode(v.first))),
-      row('Affichage des commandes', 'Cartes cuisine lisibles de loin, ou liste compacte pour les gros volumes.',
-        SegmentedButton<String>(segments: [
-          ButtonSegment(value: 'cards', label: Text('Cartes'), icon: Icon(Icons.grid_view_rounded)),
-          ButtonSegment(value: 'list', label: Text('Liste'), icon: Icon(Icons.view_list_rounded))],
+          ButtonSegment(value: 'cards', label: Text('Cartes'),
+            icon: Icon(Icons.grid_view_rounded)),
+          ButtonSegment(value: 'list', label: Text('Liste'),
+            icon: Icon(Icons.view_list_rounded))],
           selected: {settings.ordersLayout}, showSelectedIcon: false,
           onSelectionChanged: (v) => notifier.setOrdersLayout(v.first))),
+      row('Densité des cartes',
+        'Confortable pour la lisibilité, Compact pour voir plus de commandes.',
+        SegmentedButton<String>(segments: [
+          ButtonSegment(value: 'comfortable', label: Text('Confortable'),
+            icon: Icon(Icons.view_agenda_outlined)),
+          ButtonSegment(value: 'compact', label: Text('Compact'),
+            icon: Icon(Icons.density_small))],
+          selected: {settings.ordersDensity}, showSelectedIcon: false,
+          onSelectionChanged: (v) => notifier.setOrdersDensity(v.first))),
+      row('Mode cuisine',
+        'Plein écran commandes : navigation masquée, articles agrandis, chiffres masqués.',
+        Switch(value: settings.kitchenMode,
+          onChanged: notifier.setKitchenMode)),
+    ]);
+  }
+}
+
+class _SonsSection extends ConsumerWidget {
+  @override Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    return ListView(padding: EdgeInsets.all(28), children: [
+      _SwitchRow(icon: Icons.notifications_active_outlined,
+        title: 'Son des nouvelles commandes',
+        subtitle: 'Sonnerie à chaque commande Uber Eats ou Deliveroo',
+        value: settings.soundOn, onChanged: notifier.setSoundOn),
+      SizedBox(height: 14),
+      _SwitchRow(icon: Icons.volume_up_outlined,
+        title: 'Escalade sonore',
+        subtitle: 'Répéter l’alerte toutes les 30 s jusqu’à acceptation ou refus',
+        value: settings.soundEscalation,
+        onChanged: notifier.setSoundEscalation),
+      SizedBox(height: 14),
+      _SwitchRow(icon: Icons.delivery_dining,
+        title: 'Alerte livreur en retard',
+        subtitle: 'Son si une commande prête attend son livreur plus de 10 minutes',
+        value: settings.courierLateSound,
+        onChanged: notifier.setCourierLateSound),
+      Divider(height: 40, color: DirectoColors.border),
+      _BrandTonesSection(),
+    ]);
+  }
+}
+
+class _CommandesSection extends ConsumerWidget {
+  @override Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    return ListView(padding: EdgeInsets.all(28), children: [
+      _SwitchRow(icon: Icons.bolt_outlined,
+        title: 'Acceptation automatique',
+        subtitle: 'Accepter chaque nouvelle commande sans toucher',
+        value: settings.autoAccept, onChanged: notifier.setAutoAccept),
+      SizedBox(height: 18),
+      Row(children: [
+        Icon(Icons.timer_outlined, color: DirectoColors.secondary, size: 24),
+        SizedBox(width: 14),
+        Expanded(child: Text('Temps de préparation par défaut',
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700,
+            color: DirectoColors.ink))),
+        IconButton(
+          onPressed: () => notifier.setPrepMinutes(settings.prepMinutes - 5),
+          icon: Icon(Icons.remove_circle_outline),
+          color: DirectoColors.charcoal, iconSize: 30),
+        SizedBox(width: 76, child: Text('${settings.prepMinutes} min',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800,
+            color: DirectoColors.ink))),
+        IconButton(
+          onPressed: () => notifier.setPrepMinutes(settings.prepMinutes + 5),
+          icon: Icon(Icons.add_circle_outline),
+          color: DirectoColors.charcoal, iconSize: 30),
+      ]),
+      Divider(height: 40, color: DirectoColors.border),
+      _SupplierSection(),
     ]);
   }
 }
@@ -1384,7 +1463,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     icon: Icon(Icons.save_outlined, size: 24),
                     label: Text('Enregistrer les réglages'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: DirectoColors.terracotta,
+                      backgroundColor: DirectoColors.charcoal,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
@@ -1403,7 +1482,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                       setState(() => _devUnlocked = true);
                       showSnack(context, 'Configuration interne déverrouillée.'); } },
                     child: Text(
-                    'Directo · Version 2.0.0'
+                    'Directo · Version 2.1.0'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: TextStyle(
                       fontSize: 13,
@@ -2076,7 +2155,7 @@ class _AccountSection extends ConsumerWidget {
             SizedBox(width: 14),
             Expanded(
               child: Text(
-                'Compte',
+                'Établissement',
                 style: TextStyle(
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
@@ -2088,14 +2167,12 @@ class _AccountSection extends ConsumerWidget {
         ),
         SizedBox(height: 10),
         _AccountRow(
-          label: 'Restaurant / compte',
+          label: 'Restaurant',
           value: settings.restaurantName,
         ),
         _AccountRow(
           label: 'Mode',
-          value: settings.demoMode
-              ? 'Démo (données simulées)'
-              : 'Production · ${settings.baseUrl}',
+          value: settings.demoMode ? 'Démo (données simulées)' : 'Production',
         ),
         _AccountRow(
           label: 'Marques',
@@ -2127,7 +2204,7 @@ class _AccountSection extends ConsumerWidget {
             ),
             subtitle: Text(
               '${brands.where((b) => b.locationId == location.id).length} '
-              'marque(s) sur cet emplacement',
+              '${brands.where((b) => b.locationId == location.id).length > 1 ? 'marques' : 'marque'} sur cet emplacement',
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
@@ -2148,7 +2225,6 @@ class _AccountSection extends ConsumerWidget {
         for (final brand in brands)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: BrandChip(label: brand.shortName, brandId: brand.id),
             title: Text(
               brand.name,
               maxLines: 1,

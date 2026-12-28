@@ -59,6 +59,8 @@ class AppSettings {
     this.rememberedEmail = '',
     this.themeMode = 'system',
     this.ordersLayout = 'cards',
+    this.ordersDensity = 'comfortable',
+    this.kitchenMode = false,
     this.activeLocation = '',
   });
 
@@ -129,6 +131,8 @@ class AppSettings {
   final String rememberedEmail;
   final String themeMode; // system|light|dark
   final String ordersLayout; // cards|list
+  final String ordersDensity; // comfortable|compact
+  final bool kitchenMode;
   final String activeLocation;
 
   int toneForBrand(String brandName) => brandTones[brandName] ?? 1;
@@ -185,6 +189,8 @@ class AppSettings {
     String? rememberedEmail,
     String? themeMode,
     String? ordersLayout,
+    String? ordersDensity,
+    bool? kitchenMode,
     String? activeLocation,
   }) {
     return AppSettings(
@@ -214,6 +220,8 @@ class AppSettings {
       rememberedEmail: rememberedEmail ?? this.rememberedEmail,
       themeMode: themeMode ?? this.themeMode,
       ordersLayout: ordersLayout ?? this.ordersLayout,
+      ordersDensity: ordersDensity ?? this.ordersDensity,
+      kitchenMode: kitchenMode ?? this.kitchenMode,
       activeLocation: activeLocation ?? this.activeLocation,
     );
   }
@@ -282,6 +290,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         rememberedEmail: prefs.getString('${_prefix}rememberedEmail') ?? '',
         themeMode: prefs.getString('${_prefix}themeMode') ?? 'system',
         ordersLayout: prefs.getString('${_prefix}ordersLayout') ?? 'cards',
+        ordersDensity: prefs.getString('${_prefix}ordersDensity') ?? 'comfortable',
+        kitchenMode: prefs.getBool('${_prefix}kitchenMode.${(prefs.getString('${_prefix}accountId') ?? '').isEmpty ? 'demo' : prefs.getString('${_prefix}accountId')}') ?? false,
         activeLocation: prefs.getString('${_prefix}activeLocation') ?? '',
       );
     } catch (_) {
@@ -325,6 +335,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         prefs.setString('${_prefix}rememberedEmail', s.rememberedEmail),
         prefs.setString('${_prefix}themeMode', s.themeMode),
         prefs.setString('${_prefix}ordersLayout', s.ordersLayout),
+        prefs.setString('${_prefix}ordersDensity', s.ordersDensity),
+        prefs.setBool('${_prefix}kitchenMode.${s.accountId.isEmpty ? 'demo' : s.accountId}', s.kitchenMode),
         prefs.setString('${_prefix}activeLocation', s.activeLocation),
       ]);
     } catch (_) {
@@ -402,6 +414,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   void setThemeMode(String v)=>_update(state.copyWith(themeMode:v));
   void setOrdersLayout(String v)=>_update(state.copyWith(ordersLayout:v));
+  void setOrdersDensity(String v)=>_update(state.copyWith(ordersDensity:v));
+  void setKitchenMode(bool v)=>_update(state.copyWith(kitchenMode:v));
   void setActiveLocation(String v)=>_update(state.copyWith(activeLocation:v));
   void setRushMode(bool value) => _update(state.copyWith(rushMode: value));
 

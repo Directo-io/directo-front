@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' hide Provider;
+import '../../data/providers.dart';
 
 import '../../core/theme.dart';
 import '../../domain/order.dart';
@@ -44,18 +46,20 @@ import 'provider_badge.dart';
 /// provider logo disc · #id + time · age · customer (+ brand
 /// chip) · items · courier + ETA · total · status pill.
 /// No card, just a divider — whitespace does the work.
-class OrderRow extends StatelessWidget {
+class OrderRow extends ConsumerWidget {
   OrderRow({
     super.key,
     required this.order,
     required this.onTap,
+    this.kitchen = false,
   });
 
   final KitchenOrder order;
   final VoidCallback onTap;
+  final bool kitchen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isNew = order.status == OrderStatus.nouvelle;
     final (age, ageColor) = ageLabelFor(order);
     final summary =
@@ -74,7 +78,7 @@ class OrderRow extends StatelessWidget {
           ),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 760;
+              final narrow = constraints.maxWidth < 900;
               return Row(
                 children: <Widget>[
                   // New-order dot, keeps the row aligned either way.
@@ -84,7 +88,7 @@ class OrderRow extends StatelessWidget {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color:
-                          isNew ? DirectoColors.terracotta : Colors.transparent,
+                          isNew ? DirectoColors.blue : Colors.transparent,
                     ),
                   ),
                   SizedBox(width: 12),
@@ -185,17 +189,27 @@ class OrderRow extends StatelessWidget {
                   if (!narrow)
                     Expanded(
                       flex: 3,
-                      child: Text(
-                        summary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
-                          color: DirectoColors.ink,
-                          height: 1.3,
-                        ),
-                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(summary, maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: kitchen ? 17 : 15.5,
+                              fontWeight: FontWeight.w700,
+                              color: DirectoColors.ink, height: 1.3)),
+                          if (order.hasAllergy)
+                            Text(order.allergyWarnings.join(' · '),
+                              style: TextStyle(fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: DirectoColors.red)),
+                          if (order.note?.trim().isNotEmpty ?? false)
+                            Text(order.note!.trim(), maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: DirectoColors.warnText)),
+                        ]),
                     ),
                   if (constraints.maxWidth >= 900) ...<Widget>[
                     SizedBox(width: 16),
@@ -205,7 +219,7 @@ class OrderRow extends StatelessWidget {
                     ),
                   ],
                   SizedBox(width: 16),
-                  SizedBox(
+                  if (!kitchen) SizedBox(
                     width: narrow ? 70 : 92,
                     child: Text(
                       formatCents(order.totalCents),
@@ -218,6 +232,33 @@ class OrderRow extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: narrow ? 10 : 18),
+                  if (!order.status.isDone) ...[
+                    SizedBox(height: 48, child: FilledButton(
+                      onPressed: () {
+                        final n = ref.read(ordersProvider.notifier);
+                        switch (order.status) {
+                          case OrderStatus.nouvelle:
+                            n.accept(order.id, ref.read(settingsProvider).prepMinutes);
+                          case OrderStatus.preparation:
+                            n.markReady(order.id);
+                          case OrderStatus.prete:
+                            n.markHandoff(order.id);
+                          default:
+                            break;
+                        }
+                      },
+                      style: FilledButton.styleFrom(
+                        padding: EdgeInsets.symmetric(horizontal: 14),
+                        backgroundColor: order.status == OrderStatus.nouvelle
+                            ? DirectoColors.green : DirectoColors.charcoal,
+                        foregroundColor: Colors.white),
+                      child: Text(switch (order.status) {
+                        OrderStatus.nouvelle => 'Accepter',
+                        OrderStatus.preparation => 'Prête',
+                        OrderStatus.prete => 'Remise',
+                        _ => 'Voir'}))),
+                    SizedBox(width: 12),
+                  ],
                   StatusPill(status: order.status),
                 ],
               );

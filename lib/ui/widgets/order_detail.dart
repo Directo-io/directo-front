@@ -345,29 +345,28 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
               ),
             ),
           ],
-          if (order.hasWarnings) ...<Widget>[
+          if (order.hasAllergy) ...<Widget>[
             SizedBox(height: 18),
             Container(
               width: double.infinity,
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 13),
               decoration: BoxDecoration(
-                color: DirectoColors.warnBg,
+                color: Color(0xFFFEE2E2),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: DirectoColors.warnBorder, width: 1.5),
+                border: Border.all(color: DirectoColors.red, width: 1.5),
               ),
               child: Row(
                 children: <Widget>[
                   Icon(Icons.warning_amber,
-                      color: DirectoColors.warnText, size: 23),
+                      color: DirectoColors.red, size: 23),
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Allergie signalée — vérifiez la préparation '
-                      'avant de fermer le sac.',
+                      '${order.allergyWarnings.join(' · ')} — vérifiez la préparation avant de fermer le sac.',
                       style: TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,
-                        color: DirectoColors.warnText,
+                        color: Color(0xFF991B1B),
                       ),
                     ),
                   ),
@@ -441,7 +440,7 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
         OrderStatus.prete => _PrimaryButton(
             label: 'Remise au livreur',
             icon: Icons.delivery_dining,
-            color: DirectoColors.ink,
+            color: DirectoColors.charcoal,
             onTap: () async {
               notifier.markHandoff(order.id);
               final navigator = Navigator.of(context);
@@ -583,7 +582,7 @@ class _OrderDrawerState extends ConsumerState<OrderDrawer> {
         _PrimaryButton(
           label: 'Commande prête',
           icon: Icons.check_circle_outline,
-          color: DirectoColors.terracotta,
+          color: DirectoColors.charcoal,
           onTap: () {
             notifier.markReady(order.id);
             showSnack(
@@ -1007,17 +1006,17 @@ class _PrepChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? DirectoColors.ink : DirectoColors.card,
-      borderRadius: BorderRadius.circular(999),
+      color: selected ? DirectoColors.terracotta : DirectoColors.card,
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected ? DirectoColors.ink : DirectoColors.border,
+              color: selected ? DirectoColors.terracotta : DirectoColors.border,
               width: 2,
             ),
           ),

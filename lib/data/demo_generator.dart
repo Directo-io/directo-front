@@ -421,6 +421,7 @@ class DemoOrderGenerator {
           available: dish.name != 'Salade César',
           category: dish.category,
           brandId: brandId,
+          imageUrl: demoImageFor(dish.name, dish.category),
         ),
     ];
   }
@@ -498,4 +499,33 @@ class DemoOrderGenerator {
     if (slug.endsWith('-')) slug = slug.substring(0, slug.length - 1);
     return slug;
   }
+}
+
+
+/// Demo-only food photography (Unsplash). Live menus use the
+/// provider imageUrl; the product card has an elegant fallback
+/// if a photo cannot load.
+String demoImageFor(String name, String category) {
+  const base = 'https://images.unsplash.com/';
+  const suffix = '?auto=format&fit=crop&w=360&q=80';
+  final n = name.toLowerCase();
+  final id = switch (true) {
+    _ when n.contains('tacos') => 'photo-1551504734-5ee1c4a1479b',
+    _ when n.contains('burger') || n.contains('nuggets') =>
+      'photo-1568901346375-23c9450c58cd',
+    _ when n.contains('pizza') => 'photo-1513104890138-7c749659a591',
+    _ when n.contains('kebab') => 'photo-1529006557810-274b9b2fc783',
+    _ when n.contains('frites') => 'photo-1573080496219-bb080dd4f877',
+    _ when n.contains('salade') => 'photo-1512621776951-a57141f2eefd',
+    _ when n.contains('tiramisu') => 'photo-1571877227200-a0d98ea607e9',
+    _ when n.contains('coca') => 'photo-1554866585-cd94860890b7',
+    _ when n.contains('eau') => 'photo-1523362628745-0c100150b504',
+    _ when n.contains('pad') || n.contains('riz') =>
+      'photo-1559314809-0d155014e29e',
+    _ when n.contains('curry') || n.contains('bobun') =>
+      'photo-1455619452474-d2be8b1e70cd',
+    _ when n.contains('nems') => 'photo-1606525437679-037aca74a3e9',
+    _ => 'photo-1504674900247-0877df9cc836',
+  };
+  return '$base$id$suffix';
 }
