@@ -9,25 +9,40 @@ import '../../data/alert_service.dart';
 import '../../data/background_service.dart';
 import '../../data/printer_service.dart';
 import '../../data/providers.dart';
+import '../../data/recap_pin.dart';
 import '../../domain/order.dart';
 import '../print_flow.dart';
 import '../widgets/provider_badge.dart';
 
 /// Sections of the settings hub (avatar menu + bottom sub-tabs).
-enum SettingsSection { integrations, horaires, imprimantes, parametres }
+enum SettingsSection { etablissement, marques, integrations, horaires, imprimantes, sons, commandes, apparence, utilisateurs, aide, parametres }
 
 extension SettingsSectionX on SettingsSection {
   String get label => switch (this) {
-        SettingsSection.integrations => 'Intégrations',
+        SettingsSection.etablissement => 'Mon établissement',
+        SettingsSection.marques => 'Marques et établissements',
+        SettingsSection.integrations => 'Plateformes connectées',
         SettingsSection.horaires => 'Horaires',
         SettingsSection.imprimantes => 'Imprimantes',
+        SettingsSection.sons => 'Sons et notifications',
+        SettingsSection.commandes => 'Gestion des commandes',
+        SettingsSection.apparence => 'Apparence',
+        SettingsSection.utilisateurs => 'Utilisateurs et permissions',
+        SettingsSection.aide => 'Aide et assistance',
         SettingsSection.parametres => 'Paramètres',
       };
 
   IconData get icon => switch (this) {
+        SettingsSection.etablissement => Icons.storefront_outlined,
+        SettingsSection.marques => Icons.layers_outlined,
         SettingsSection.integrations => Icons.hub_outlined,
         SettingsSection.horaires => Icons.schedule_outlined,
         SettingsSection.imprimantes => Icons.print_outlined,
+        SettingsSection.sons => Icons.notifications_outlined,
+        SettingsSection.commandes => Icons.receipt_long_outlined,
+        SettingsSection.apparence => Icons.palette_outlined,
+        SettingsSection.utilisateurs => Icons.people_outline,
+        SettingsSection.aide => Icons.help_outline,
         SettingsSection.parametres => Icons.settings_outlined,
       };
 }
@@ -35,7 +50,7 @@ extension SettingsSectionX on SettingsSection {
 /// Settings hub: Intégrations / Horaires / Imprimantes / Paramètres
 /// with a bottom sub-tab bar (RusHour pattern).
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.section = SettingsSection.parametres});
+  SettingsScreen({super.key, this.section = SettingsSection.parametres});
 
   final SettingsSection section;
 
@@ -45,84 +60,119 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late SettingsSection _section = widget.section;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: DirectoColors.ink,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: Text(
-          _section.label,
-          style: const TextStyle(
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-            color: DirectoColors.ink,
-          ),
-        ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, color: DirectoColors.border),
-        ),
-      ),
-      body: switch (_section) {
-        SettingsSection.integrations => const _IntegrationsSection(),
-        SettingsSection.horaires => const _HorairesSection(),
-        SettingsSection.imprimantes => const _ImprimantesSection(),
-        SettingsSection.parametres => const _ParametresSection(),
-      },
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: DirectoColors.border)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: <Widget>[
-              for (final section in SettingsSection.values)
-                Expanded(
-                  child: InkWell(
-                    onTap: () => setState(() => _section = section),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Icon(
-                            section.icon,
-                            size: 24,
-                            color: section == _section
-                                ? DirectoColors.terracotta
-                                : DirectoColors.secondary,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            section.label,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: section == _section
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
-                              color: section == _section
-                                  ? DirectoColors.terracotta
-                                  : DirectoColors.secondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+  @override Widget build(BuildContext context) {
+    return Scaffold(backgroundColor: DirectoColors.bg, body: Row(children: [
+      Material(color: DirectoColors.card, child: SizedBox(width: 292,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: EdgeInsets.fromLTRB(20, 20, 20, 16), child: Row(children: [
+            IconButton(tooltip: 'Retour', onPressed: () => Navigator.of(context).pop(),
+              icon: Icon(Icons.arrow_back, color: DirectoColors.ink)),
+            SizedBox(width: 8),
+            Text('Réglages', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: DirectoColors.ink)),
+          ])),
+          Expanded(child: ListView(padding: EdgeInsets.symmetric(horizontal: 12), children: [
+            for (final section in SettingsSection.values)
+              Padding(padding: EdgeInsets.only(bottom: 2), child: Material(
+                color: section == _section ? DirectoColors.panel : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(onTap: () => setState(() => _section = section),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(height: 52, padding: EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(children: [
+                      Icon(section.icon, size: 22, color: section == _section ? DirectoColors.terracotta : DirectoColors.secondary),
+                      SizedBox(width: 14),
+                      Expanded(child: Text(section.label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: section == _section ? FontWeight.w700 : FontWeight.w500,
+                          color: section == _section ? DirectoColors.ink : DirectoColors.secondary))),
+                    ]))))),
+          ])),
+          Divider(height: 1, color: DirectoColors.border),
+          Consumer(builder: (context, ref, _) {
+            final settings = ref.watch(settingsProvider);
+            return ListTile(leading: Icon(Icons.logout, color: DirectoColors.red),
+              title: Text('Déconnexion', style: TextStyle(color: DirectoColors.red, fontWeight: FontWeight.w600)),
+              onTap: () async {
+                if (settings.demoMode) { showSnack(context, 'Déconnexion désactivée en mode démo.'); return; }
+                final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+                  title: Text('Se déconnecter ?'),
+                  content: Text('Vous devrez vous reconnecter avec l\'e-mail et le mot de passe du restaurant.'),
+                  actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Annuler')),
+                    FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Se déconnecter'))]));
+                if (ok == true) { await ref.read(authServiceProvider).signOut();
+                  if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst); }
+              });
+          }),
+          Padding(padding: EdgeInsets.all(16),
+            child: Text('Directo · Version 2.0.0', style: TextStyle(fontSize: 12.5, color: DirectoColors.faint))),
+        ]))),
+      VerticalDivider(width: 1, color: DirectoColors.border),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: EdgeInsets.fromLTRB(28, 24, 28, 8),
+          child: Text(_section.label, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: DirectoColors.ink))),
+        Expanded(child: switch (_section) {
+          SettingsSection.integrations || SettingsSection.marques => _IntegrationsSection(),
+          SettingsSection.horaires => _HorairesSection(),
+          SettingsSection.imprimantes => _ImprimantesSection(),
+          SettingsSection.apparence => _ApparenceSection(),
+          SettingsSection.aide => _AideSection(),
+          SettingsSection.utilisateurs => ListView(padding: EdgeInsets.all(28), children: [_RecapPinCard(), SizedBox(height: 16), _AccountSection()]),
+          _ => _ParametresSection(),
+        }),
+      ])),
+    ]));
   }
+}
+
+class _ApparenceSection extends ConsumerWidget {
+  @override Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    Widget row(String title, String subtitle, Widget trailing) => Container(
+      padding: EdgeInsets.all(20), margin: EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(color: DirectoColors.card, borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DirectoColors.border)),
+      child: Row(children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: DirectoColors.ink)),
+        SizedBox(height: 4), Text(subtitle, style: TextStyle(fontSize: 14, color: DirectoColors.secondary))])),
+        trailing]));
+    return ListView(padding: EdgeInsets.all(28), children: [
+      row('Thème', 'Clair, sombre, ou selon la tablette.',
+        SegmentedButton<String>(segments: [
+          ButtonSegment(value: 'light', label: Text('Clair'), icon: Icon(Icons.light_mode_outlined)),
+          ButtonSegment(value: 'dark', label: Text('Sombre'), icon: Icon(Icons.dark_mode_outlined)),
+          ButtonSegment(value: 'system', label: Text('Auto'), icon: Icon(Icons.brightness_auto_outlined))],
+          selected: {settings.themeMode}, showSelectedIcon: false,
+          onSelectionChanged: (v) => notifier.setThemeMode(v.first))),
+      row('Affichage des commandes', 'Cartes cuisine lisibles de loin, ou liste compacte pour les gros volumes.',
+        SegmentedButton<String>(segments: [
+          ButtonSegment(value: 'cards', label: Text('Cartes'), icon: Icon(Icons.grid_view_rounded)),
+          ButtonSegment(value: 'list', label: Text('Liste'), icon: Icon(Icons.view_list_rounded))],
+          selected: {settings.ordersLayout}, showSelectedIcon: false,
+          onSelectionChanged: (v) => notifier.setOrdersLayout(v.first))),
+    ]);
+  }
+}
+
+class _AideSection extends StatelessWidget {
+  @override Widget build(BuildContext context) => ListView(padding: EdgeInsets.all(28), children: [
+    for (final (icon, title, body) in [
+      (Icons.receipt_long_outlined, 'Une commande n\'arrive pas',
+       'Vérifiez l\'indicateur de connexion en haut de l\'écran, puis Plateformes connectées : la marque doit être ouverte sur Uber Eats et Deliveroo.'),
+      (Icons.print_outlined, 'Imprimer un ticket',
+       'Ouvrez la commande puis touchez Imprimer. Directo n\'imprime jamais automatiquement.'),
+      (Icons.pause_circle_outline, 'Mettre en pause',
+       'Bouton Pause en haut de l\'écran : suspendez une marque ou toutes, puis rouvrez quand la cuisine est prête.'),
+      (Icons.support_agent_outlined, 'Contacter Directo',
+       'Écrivez à l\'équipe Directo depuis l\'adresse du restaurant en précisant la marque et le numéro de commande.'),
+    ]) Container(padding: EdgeInsets.all(20), margin: EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(color: DirectoColors.card, borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DirectoColors.border)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 26, color: DirectoColors.terracotta), SizedBox(width: 16),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: DirectoColors.ink)),
+          SizedBox(height: 6), Text(body, style: TextStyle(fontSize: 14.5, height: 1.45, color: DirectoColors.secondary))]))])),
+  ]);
 }
 
 // =====================================================================
@@ -130,7 +180,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 // =====================================================================
 
 class _IntegrationsSection extends ConsumerStatefulWidget {
-  const _IntegrationsSection();
+  _IntegrationsSection();
 
   @override
   ConsumerState<_IntegrationsSection> createState() =>
@@ -147,7 +197,7 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
     final notifier = ref.read(settingsProvider.notifier);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 22, 28, 28),
+      padding: EdgeInsets.fromLTRB(28, 22, 28, 28),
       children: <Widget>[
         Wrap(
           spacing: 36,
@@ -158,7 +208,7 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
               label: 'RESTAURANT',
               child: DropdownButton<String>(
                 value: settings.restaurantName,
-                underline: const SizedBox.shrink(),
+                underline: SizedBox.shrink(),
                 style: _dropdownStyle,
                 items: <DropdownMenuItem<String>>[
                   DropdownMenuItem<String>(
@@ -173,10 +223,10 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
               label: 'MARQUE',
               child: DropdownButton<String?>(
                 value: _brandId,
-                underline: const SizedBox.shrink(),
+                underline: SizedBox.shrink(),
                 style: _dropdownStyle,
                 items: <DropdownMenuItem<String?>>[
-                  const DropdownMenuItem<String?>(
+                  DropdownMenuItem<String?>(
                     value: null,
                     child: Text('Toutes les marques'),
                   ),
@@ -191,8 +241,8 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
             ),
           ],
         ),
-        const SizedBox(height: 26),
-        const Text(
+        SizedBox(height: 26),
+        Text(
           'PLATEFORMES CONNECTÉES',
           style: TextStyle(
             fontSize: 12,
@@ -201,11 +251,11 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
             color: DirectoColors.faint,
           ),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         for (final provider in Provider.values)
           Container(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: const BoxDecoration(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: DirectoColors.border)),
             ),
             child: Row(
@@ -214,14 +264,14 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                   provider: provider,
                   dimmed: !settings.isOpen(provider),
                 ),
-                const SizedBox(width: 16),
+                SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
                         provider.label,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
                           color: DirectoColors.ink,
@@ -230,8 +280,8 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                       Text(
                         settings.demoMode
                             ? 'Connecté (démo) · commandes simulées'
-                            : 'Connecté · DirectoBack',
-                        style: const TextStyle(
+                            : 'Connecté',
+                        style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
                           color: DirectoColors.secondary,
@@ -242,7 +292,7 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                 ),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
                     color: settings.isOpen(provider)
                         ? DirectoColors.statusPreteBg
@@ -260,7 +310,7 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                SizedBox(width: 12),
                 Switch(
                   value: settings.isOpen(provider),
                   onChanged: (open) => notifier.setProviderOpen(provider, open),
@@ -268,8 +318,8 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
               ],
             ),
           ),
-        const SizedBox(height: 26),
-        const Text(
+        SizedBox(height: 26),
+        Text(
           'MAGASINS PAR MARQUE',
           style: TextStyle(
             fontSize: 12,
@@ -278,15 +328,15 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
             color: DirectoColors.faint,
           ),
         ),
-        const SizedBox(height: 4),
+        SizedBox(height: 4),
         for (final brand in brands)
           if (_brandId == null || _brandId == brand.id) ...<Widget>[
             Padding(
-              padding: const EdgeInsets.only(top: 14, bottom: 2),
+              padding: EdgeInsets.only(top: 14, bottom: 2),
               child: Row(
                 children: <Widget>[
                   BrandChip(label: brand.shortName, brandId: brand.id),
-                  const SizedBox(width: 10),
+                  SizedBox(width: 10),
                   Text(
                     brand.open ? 'Marque ouverte' : 'Marque en pause',
                     style: TextStyle(
@@ -294,14 +344,14 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                       fontWeight: FontWeight.w700,
                       color: brand.open
                           ? DirectoColors.statusPreteText
-                          : const Color(0xFFB45309),
+                          : Color(0xFFB45309),
                     ),
                   ),
                 ],
               ),
             ),
             if (brand.stores.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 10),
                 child: Text(
                   'Aucun magasin lié pour cette marque.',
@@ -314,8 +364,8 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
               ),
             for (final store in brand.stores)
               Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: const BoxDecoration(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
                   border:
                       Border(bottom: BorderSide(color: DirectoColors.border)),
                 ),
@@ -323,11 +373,11 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                   children: <Widget>[
                     ProviderBadge(
                         provider: store.provider, dimmed: !store.open),
-                    const SizedBox(width: 14),
+                    SizedBox(width: 14),
                     Expanded(
                       child: Text(
                         brand.shortName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                           color: DirectoColors.ink,
@@ -341,10 +391,10 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                         fontWeight: FontWeight.w800,
                         color: store.open
                             ? DirectoColors.statusPreteText
-                            : const Color(0xFFB45309),
+                            : Color(0xFFB45309),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     Switch(
                       value: store.open,
                       onChanged: (open) async {
@@ -360,8 +410,8 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
                 ),
               ),
           ],
-        const SizedBox(height: 18),
-        const Text(
+        SizedBox(height: 18),
+        Text(
           'La pause par marque se règle depuis le bouton PAUSE. '
           'Ici, chaque magasin (marque × plateforme) se coupe '
           'individuellement, sans toucher aux autres.',
@@ -376,7 +426,7 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
     );
   }
 
-  static const TextStyle _dropdownStyle = TextStyle(
+  static TextStyle _dropdownStyle = TextStyle(
     fontSize: 16,
     fontWeight: FontWeight.w700,
     color: DirectoColors.ink,
@@ -384,7 +434,7 @@ class _IntegrationsSectionState extends ConsumerState<_IntegrationsSection> {
 }
 
 class _LabeledDropdown extends StatelessWidget {
-  const _LabeledDropdown({required this.label, required this.child});
+  _LabeledDropdown({required this.label, required this.child});
 
   final String label;
   final Widget child;
@@ -396,7 +446,7 @@ class _LabeledDropdown extends StatelessWidget {
       children: <Widget>[
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.9,
@@ -435,14 +485,14 @@ class _DayHours {
 
     return _DayHours(
       open: json['open'] as bool? ?? true,
-      from: decode(json['from'], const TimeOfDay(hour: 11, minute: 0)),
-      to: decode(json['to'], const TimeOfDay(hour: 23, minute: 0)),
+      from: decode(json['from'], TimeOfDay(hour: 11, minute: 0)),
+      to: decode(json['to'], TimeOfDay(hour: 23, minute: 0)),
     );
   }
 }
 
 class _HorairesSection extends StatefulWidget {
-  const _HorairesSection();
+  _HorairesSection();
 
   @override
   State<_HorairesSection> createState() => _HorairesSectionState();
@@ -469,7 +519,7 @@ class _HorairesSectionState extends State<_HorairesSection> {
       for (var i = 0; i < 7; i++)
         _DayHours(
           open: i != 6,
-          from: const TimeOfDay(hour: 11, minute: 0),
+          from: TimeOfDay(hour: 11, minute: 0),
           to: TimeOfDay(hour: i >= 4 ? 23 : 22, minute: 30),
         ),
     ];
@@ -533,9 +583,9 @@ class _HorairesSectionState extends State<_HorairesSection> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 22, 28, 28),
+      padding: EdgeInsets.fromLTRB(28, 22, 28, 28),
       children: <Widget>[
-        const Text(
+        Text(
           'Horaires d\'ouverture',
           style: TextStyle(
             fontSize: 19,
@@ -543,8 +593,8 @@ class _HorairesSectionState extends State<_HorairesSection> {
             color: DirectoColors.ink,
           ),
         ),
-        const SizedBox(height: 4),
-        const Text(
+        SizedBox(height: 4),
+        Text(
           'Touchez une heure pour la modifier. En dehors de ces '
           'horaires, les plateformes ne doivent plus envoyer de commandes.',
           style: TextStyle(
@@ -554,11 +604,11 @@ class _HorairesSectionState extends State<_HorairesSection> {
             color: DirectoColors.secondary,
           ),
         ),
-        const SizedBox(height: 18),
+        SizedBox(height: 18),
         for (var i = 0; i < 7; i++)
           Container(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: const BoxDecoration(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: DirectoColors.border)),
             ),
             child: Row(
@@ -567,7 +617,7 @@ class _HorairesSectionState extends State<_HorairesSection> {
                   width: 130,
                   child: Text(
                     _days[i],
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16.5,
                       fontWeight: FontWeight.w800,
                       color: DirectoColors.ink,
@@ -579,7 +629,7 @@ class _HorairesSectionState extends State<_HorairesSection> {
                     label: _fmt(_hours[i].from),
                     onTap: () => _pickTime(i, from: true),
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(horizontal: 10),
                     child: Text(
                       '→',
@@ -595,7 +645,7 @@ class _HorairesSectionState extends State<_HorairesSection> {
                     onTap: () => _pickTime(i, from: false),
                   ),
                 ] else
-                  const Text(
+                  Text(
                     'Fermé',
                     style: TextStyle(
                       fontSize: 15.5,
@@ -603,7 +653,7 @@ class _HorairesSectionState extends State<_HorairesSection> {
                       color: DirectoColors.red,
                     ),
                   ),
-                const Spacer(),
+                Spacer(),
                 Switch(
                   value: _hours[i].open,
                   onChanged: (open) {
@@ -620,7 +670,7 @@ class _HorairesSectionState extends State<_HorairesSection> {
 }
 
 class _TimeButton extends StatelessWidget {
-  const _TimeButton({required this.label, required this.onTap});
+  _TimeButton({required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
@@ -634,10 +684,10 @@ class _TimeButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          padding: EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           child: Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
               color: DirectoColors.ink,
@@ -654,7 +704,7 @@ class _TimeButton extends StatelessWidget {
 // =====================================================================
 
 class _ImprimantesSection extends ConsumerStatefulWidget {
-  const _ImprimantesSection();
+  _ImprimantesSection();
 
   @override
   ConsumerState<_ImprimantesSection> createState() =>
@@ -666,7 +716,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
   late final TextEditingController _portController;
   bool _scanning = false;
   String _scanStatus = '';
-  List<DiscoveredPrinter> _found = const [];
+  List<DiscoveredPrinter> _found = [];
   final List<String> _scanNotes = [];
 
   @override
@@ -688,7 +738,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
   Future<void> _scan() async {
     setState(() {
       _scanning = true;
-      _found = const [];
+      _found = [];
       _scanNotes.clear();
       _scanStatus = 'Recherche sur le réseau Wi-Fi…';
     });
@@ -809,20 +859,20 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
     final settings = ref.watch(settingsProvider);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 22, 28, 28),
+      padding: EdgeInsets.fromLTRB(28, 22, 28, 28),
       children: <Widget>[
         Row(
           children: <Widget>[
-            const Icon(Icons.print_outlined,
+            Icon(Icons.print_outlined,
                 size: 30, color: DirectoColors.secondary),
-            const SizedBox(width: 14),
+            SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
                     settings.printerLabel,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       color: DirectoColors.ink,
@@ -835,7 +885,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
                             : 'Wi-Fi · ${settings.printerIp}:${settings.printerPort}'
                         : 'Impression uniquement au tap sur Imprimer, '
                             'jamais automatique. Fonctionne en démo.',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
                       color: DirectoColors.secondary,
@@ -847,27 +897,27 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
             if (settings.hasPrinter)
               OutlinedButton.icon(
                 onPressed: _testPrint,
-                icon: const Icon(Icons.receipt_long_outlined, size: 19),
-                label: const Text('Ticket de test'),
+                icon: Icon(Icons.receipt_long_outlined, size: 19),
+                label: Text('Ticket de test'),
                 style: _outlineStyle,
               ),
           ],
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: 24),
         SizedBox(
           height: 60,
           child: FilledButton.icon(
             onPressed: _scanning ? null : _scan,
             icon: _scanning
-                ? const SizedBox(
+                ? SizedBox(
                     width: 22,
                     height: 22,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,
-                      color: Colors.white,
+                      color: DirectoColors.card,
                     ),
                   )
-                : const Icon(Icons.radar, size: 24),
+                : Icon(Icons.radar, size: 24),
             label: Text(
               _scanning
                   ? 'Recherche en cours…'
@@ -879,7 +929,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
-              textStyle: const TextStyle(
+              textStyle: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
               ),
@@ -887,10 +937,10 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
           ),
         ),
         if (_scanStatus.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 14),
+          SizedBox(height: 14),
           Text(
             _scanStatus,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
               color: DirectoColors.secondary,
@@ -899,10 +949,10 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
         ],
         for (final note in _scanNotes)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: EdgeInsets.only(top: 6),
             child: Text(
               note,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
                 height: 1.4,
@@ -910,15 +960,15 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
               ),
             ),
           ),
-        const SizedBox(height: 10),
+        SizedBox(height: 10),
         for (final printer in _found)
           Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: DirectoColors.border)),
             ),
             child: ListTile(
               contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                  EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               leading: Icon(
                 printer.kind == PrinterKind.bluetooth
                     ? Icons.bluetooth
@@ -928,7 +978,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
               ),
               title: Text(
                 printer.name,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
                   color: DirectoColors.ink,
@@ -936,21 +986,21 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
               ),
               subtitle: Text(
                 printer.subtitle,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   color: DirectoColors.secondary,
                 ),
               ),
               trailing: _isSelected(printer, settings)
-                  ? const Icon(Icons.check_circle,
+                  ? Icon(Icons.check_circle,
                       color: Color(0xFF1F9D55), size: 28)
-                  : const Icon(Icons.chevron_right, color: DirectoColors.faint),
+                  : Icon(Icons.chevron_right, color: DirectoColors.faint),
               onTap: () => _select(printer),
             ),
           ),
-        const SizedBox(height: 28),
-        const Text(
+        SizedBox(height: 28),
+        Text(
           'ADRESSE MANUELLE (WI-FI)',
           style: TextStyle(
             fontSize: 12,
@@ -959,7 +1009,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
             color: DirectoColors.faint,
           ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: 12),
         Row(
           children: <Widget>[
             Expanded(
@@ -968,7 +1018,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
                 controller: _ipController,
                 keyboardType: TextInputType.number,
                 autocorrect: false,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Adresse IP de l\'imprimante',
                   hintText: '192.168.1.50',
                   prefixIcon:
@@ -977,20 +1027,20 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
                 style: _fieldStyle,
               ),
             ),
-            const SizedBox(width: 14),
+            SizedBox(width: 14),
             Expanded(
               child: TextField(
                 controller: _portController,
                 keyboardType: TextInputType.number,
                 autocorrect: false,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Port',
                   hintText: '9100',
                 ),
                 style: _fieldStyle,
               ),
             ),
-            const SizedBox(width: 14),
+            SizedBox(width: 14),
             SizedBox(
               height: 56,
               child: OutlinedButton(
@@ -1008,7 +1058,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
                   ));
                 },
                 style: _outlineStyle,
-                child: const Text('Utiliser'),
+                child: Text('Utiliser'),
               ),
             ),
           ],
@@ -1017,7 +1067,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
     );
   }
 
-  static const TextStyle _fieldStyle = TextStyle(
+  static TextStyle _fieldStyle = TextStyle(
     fontSize: 16,
     fontWeight: FontWeight.w600,
     color: DirectoColors.ink,
@@ -1025,10 +1075,10 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
 
   static final ButtonStyle _outlineStyle = OutlinedButton.styleFrom(
     foregroundColor: DirectoColors.ink,
-    side: const BorderSide(color: DirectoColors.border, width: 1.5),
-    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+    side: BorderSide(color: DirectoColors.border, width: 1.5),
+    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 14),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+    textStyle: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
   );
 }
 
@@ -1037,7 +1087,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
 // =====================================================================
 
 class _ParametresSection extends ConsumerStatefulWidget {
-  const _ParametresSection();
+  _ParametresSection();
 
   @override
   ConsumerState<_ParametresSection> createState() => _ParametresSectionState();
@@ -1047,7 +1097,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
   late final TextEditingController _nameController;
   late final TextEditingController _baseUrlController;
   late final TextEditingController _accountController;
-  late bool _demoMode;
+  late bool _demoMode; bool _devUnlocked = false; int _versionTaps = 0;
   late bool _soundOn;
 
   @override
@@ -1086,20 +1136,20 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
     final notifier = ref.read(settingsProvider.notifier);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 22, 28, 28),
+      padding: EdgeInsets.fromLTRB(28, 22, 28, 28),
       children: <Widget>[
         Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
+            constraints: BoxConstraints(maxWidth: 760),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                const _AccountSection(),
-                const Divider(height: 40, color: DirectoColors.border),
+                _AccountSection(),
+                Divider(height: 40, color: DirectoColors.border),
                 TextField(
                   controller: _nameController,
                   textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Nom du restaurant',
                     hintText: 'Tacos & Co — Lyon 7e',
                     prefixIcon: Icon(
@@ -1109,37 +1159,39 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   ),
                   style: _fieldStyle,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
+                if (_devUnlocked) ...[
                 TextField(
                   controller: _baseUrlController,
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.next,
                   autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: 'URL du serveur DirectoBack',
-                    hintText: 'https://directo-tablet-sandbox.onrender.com',
+                  decoration: InputDecoration(
+                    labelText: 'URL du serveur (interne)',
+                    hintText: 'https://…',
                     helperText:
-                        'Sandbox par défaut (sans /api). Modifiable pour la production.',
+                        'Configuration interne Directo.',
                     prefixIcon: Icon(Icons.link, color: DirectoColors.faint),
                   ),
                   style: _fieldStyle,
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
                 TextField(
                   controller: _accountController,
                   autocorrect: false,
                   enableSuggestions: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Identifiant du compte Directo (accountId)',
-                    hintText: 'Coller l\'accountId fourni par Directo',
+                  decoration: InputDecoration(
+                    labelText: 'Identifiant du compte (interne)',
+                    hintText: 'Fourni par Directo',
                     helperText:
-                        'Requis en live pour marques/magasins. Sandbox: valeur accountId du fichier sandbox-owner fourni par Astra.',
+                        'Configuration interne Directo.',
                     prefixIcon:
                         Icon(Icons.badge_outlined, color: DirectoColors.faint),
                   ),
                   style: _fieldStyle,
                 ),
-                const Divider(height: 40, color: DirectoColors.border),
+                ],
+                Divider(height: 40, color: DirectoColors.border),
                 _SwitchRow(
                   icon: Icons.science_outlined,
                   title: 'Mode démo',
@@ -1153,7 +1205,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                         value ? 'Mode démo activé' : 'Mode live activé');
                   },
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14),
                 _SwitchRow(
                   icon: Icons.notifications_active_outlined,
                   title: 'Son des nouvelles commandes',
@@ -1164,7 +1216,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     notifier.setSoundOn(value);
                   },
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14),
                 _SwitchRow(
                   icon: Icons.bolt_outlined,
                   title: 'Acceptation automatique',
@@ -1172,7 +1224,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   value: settings.autoAccept,
                   onChanged: notifier.setAutoAccept,
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14),
                 _SwitchRow(
                   icon: Icons.volume_up_outlined,
                   title: 'Escalade sonore',
@@ -1182,7 +1234,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   value: settings.soundEscalation,
                   onChanged: notifier.setSoundEscalation,
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14),
                 _SwitchRow(
                   icon: Icons.delivery_dining,
                   title: 'Alerte livreur en retard',
@@ -1191,13 +1243,13 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                   value: settings.courierLateSound,
                   onChanged: notifier.setCourierLateSound,
                 ),
-                const SizedBox(height: 18),
+                SizedBox(height: 18),
                 Row(
                   children: <Widget>[
-                    const Icon(Icons.timer_outlined,
+                    Icon(Icons.timer_outlined,
                         color: DirectoColors.secondary, size: 24),
-                    const SizedBox(width: 14),
-                    const Expanded(
+                    SizedBox(width: 14),
+                    Expanded(
                       child: Text(
                         'Temps de préparation par défaut',
                         style: TextStyle(
@@ -1210,7 +1262,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     IconButton(
                       onPressed: () =>
                           notifier.setPrepMinutes(settings.prepMinutes - 5),
-                      icon: const Icon(Icons.remove_circle_outline),
+                      icon: Icon(Icons.remove_circle_outline),
                       color: DirectoColors.terracotta,
                       iconSize: 30,
                     ),
@@ -1219,7 +1271,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                       child: Text(
                         '${settings.prepMinutes} min',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16.5,
                           fontWeight: FontWeight.w800,
                           color: DirectoColors.ink,
@@ -1229,14 +1281,14 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     IconButton(
                       onPressed: () =>
                           notifier.setPrepMinutes(settings.prepMinutes + 5),
-                      icon: const Icon(Icons.add_circle_outline),
+                      icon: Icon(Icons.add_circle_outline),
                       color: DirectoColors.terracotta,
                       iconSize: 30,
                     ),
                   ],
                 ),
                 if (settings.demoMode) ...<Widget>[
-                  const SizedBox(height: 18),
+                  SizedBox(height: 18),
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
@@ -1244,8 +1296,8 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                       OutlinedButton.icon(
                         onPressed: () =>
                             ref.read(ordersProvider.notifier).addDemoOrder(),
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Nouvelle commande démo'),
+                        icon: Icon(Icons.add, size: 18),
+                        label: Text('Nouvelle commande démo'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () {
@@ -1258,13 +1310,13 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                             'voir la bannière en haut.',
                           );
                         },
-                        icon: const Icon(Icons.cloud_off_outlined, size: 18),
-                        label: const Text('Simuler magasin hors ligne'),
+                        icon: Icon(Icons.cloud_off_outlined, size: 18),
+                        label: Text('Simuler magasin hors ligne'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () =>
                             notifier.setRushMode(!settings.rushMode),
-                        icon: const Icon(Icons.whatshot_outlined, size: 18),
+                        icon: Icon(Icons.whatshot_outlined, size: 18),
                         label: Text(
                           settings.rushMode
                               ? 'Rush vendredi : activé'
@@ -1274,23 +1326,23 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     ],
                   ),
                 ],
-                const Divider(height: 40, color: DirectoColors.border),
-                const _BrandTonesSection(),
-                const Divider(height: 40, color: DirectoColors.border),
-                const _StorefrontSection(),
-                const Divider(height: 40, color: DirectoColors.border),
-                const _BackgroundSection(),
-                const Divider(height: 40, color: DirectoColors.border),
-                const _SupplierSection(),
-                const Divider(height: 40, color: DirectoColors.border),
-                const _BientotSection(),
-                const Divider(height: 40, color: DirectoColors.border),
+                Divider(height: 40, color: DirectoColors.border),
+                _BrandTonesSection(),
+                Divider(height: 40, color: DirectoColors.border),
+                _StorefrontSection(),
+                Divider(height: 40, color: DirectoColors.border),
+                _BackgroundSection(),
+                Divider(height: 40, color: DirectoColors.border),
+                _SupplierSection(),
+                Divider(height: 40, color: DirectoColors.border),
+                _BientotSection(),
+                Divider(height: 40, color: DirectoColors.border),
                 Row(
                   children: <Widget>[
-                    const Icon(Icons.language,
+                    Icon(Icons.language,
                         color: DirectoColors.secondary, size: 24),
-                    const SizedBox(width: 14),
-                    const Expanded(
+                    SizedBox(width: 14),
+                    Expanded(
                       child: Text(
                         'Langue',
                         style: TextStyle(
@@ -1302,8 +1354,8 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     ),
                     DropdownButton<String>(
                       value: settings.language,
-                      underline: const SizedBox.shrink(),
-                      style: const TextStyle(
+                      underline: SizedBox.shrink(),
+                      style: TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
                         color: DirectoColors.ink,
@@ -1324,35 +1376,40 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 26),
+                SizedBox(height: 26),
                 SizedBox(
                   height: 62,
                   child: FilledButton.icon(
                     onPressed: _save,
-                    icon: const Icon(Icons.save_outlined, size: 24),
-                    label: const Text('Enregistrer les réglages'),
+                    icon: Icon(Icons.save_outlined, size: 24),
+                    label: Text('Enregistrer les réglages'),
                     style: FilledButton.styleFrom(
                       backgroundColor: DirectoColors.terracotta,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      textStyle: const TextStyle(
+                      textStyle: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: 28),
                 Center(
-                  child: Text(
-                    'Directo · Version 1.5.0'
+                  child: GestureDetector(
+                    onTap: () { _versionTaps++; if (_versionTaps >= 5 && !_devUnlocked) {
+                      setState(() => _devUnlocked = true);
+                      showSnack(context, 'Configuration interne déverrouillée.'); } },
+                    child: Text(
+                    'Directo · Version 2.0.0'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: DirectoColors.faint,
+                    ),
                     ),
                   ),
                 ),
@@ -1364,7 +1421,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
     );
   }
 
-  static const TextStyle _fieldStyle = TextStyle(
+  static TextStyle _fieldStyle = TextStyle(
     fontSize: 16,
     fontWeight: FontWeight.w600,
     color: DirectoColors.ink,
@@ -1372,7 +1429,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
 }
 
 class _SwitchRow extends StatelessWidget {
-  const _SwitchRow({
+  _SwitchRow({
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -1391,23 +1448,23 @@ class _SwitchRow extends StatelessWidget {
     return Row(
       children: <Widget>[
         Icon(icon, color: DirectoColors.secondary, size: 24),
-        const SizedBox(width: 14),
+        SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
                   color: DirectoColors.ink,
                 ),
               ),
-              const SizedBox(height: 2),
+              SizedBox(height: 2),
               Text(
                 subtitle,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   height: 1.4,
@@ -1426,7 +1483,7 @@ class _SwitchRow extends StatelessWidget {
 /// Background listening status: foreground service, notification
 /// permission, battery-optimization exemption (anti-RusHour).
 class _BackgroundSection extends StatefulWidget {
-  const _BackgroundSection();
+  _BackgroundSection();
 
   @override
   State<_BackgroundSection> createState() => _BackgroundSectionState();
@@ -1457,7 +1514,7 @@ class _BackgroundSectionState extends State<_BackgroundSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const Row(
+        Row(
           children: <Widget>[
             Icon(Icons.headset_mic_outlined,
                 color: DirectoColors.secondary, size: 24),
@@ -1490,7 +1547,7 @@ class _BackgroundSectionState extends State<_BackgroundSection> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: 16),
         _StatusRow(
           label: 'Service d\'écoute',
           ok: true,
@@ -1530,8 +1587,8 @@ class _BackgroundSectionState extends State<_BackgroundSection> {
           alignment: Alignment.centerRight,
           child: TextButton.icon(
             onPressed: _refresh,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('Vérifier à nouveau'),
+            icon: Icon(Icons.refresh, size: 18),
+            label: Text('Vérifier à nouveau'),
           ),
         ),
       ],
@@ -1540,7 +1597,7 @@ class _BackgroundSectionState extends State<_BackgroundSection> {
 }
 
 class _StatusRow extends StatelessWidget {
-  const _StatusRow({
+  _StatusRow({
     required this.label,
     required this.ok,
     required this.okText,
@@ -1559,22 +1616,22 @@ class _StatusRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: EdgeInsets.symmetric(vertical: 7),
       child: Row(
         children: <Widget>[
           Icon(
             ok ? Icons.check_circle : Icons.warning_amber,
             size: 23,
-            color: ok ? const Color(0xFF1F9D55) : const Color(0xFFB45309),
+            color: ok ? Color(0xFF1F9D55) : Color(0xFFB45309),
           ),
-          const SizedBox(width: 12),
+          SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15.5,
                     fontWeight: FontWeight.w800,
                     color: DirectoColors.ink,
@@ -1582,7 +1639,7 @@ class _StatusRow extends StatelessWidget {
                 ),
                 Text(
                   ok ? okText : koText,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: DirectoColors.secondary,
@@ -1595,11 +1652,11 @@ class _StatusRow extends StatelessWidget {
             onPressed: onAction,
             style: OutlinedButton.styleFrom(
               foregroundColor: DirectoColors.ink,
-              side: const BorderSide(color: DirectoColors.border, width: 1.5),
+              side: BorderSide(color: DirectoColors.border, width: 1.5),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(999),
               ),
-              textStyle: const TextStyle(
+              textStyle: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
               ),
@@ -1614,7 +1671,7 @@ class _StatusRow extends StatelessWidget {
 
 /// Per-brand alert tone selection with preview.
 class _BrandTonesSection extends ConsumerWidget {
-  const _BrandTonesSection();
+  _BrandTonesSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1623,7 +1680,7 @@ class _BrandTonesSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const Row(
+        Row(
           children: <Widget>[
             Icon(Icons.music_note_outlined,
                 color: DirectoColors.secondary, size: 24),
@@ -1653,10 +1710,10 @@ class _BrandTonesSection extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: 12),
         for (final brand in brands)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
+            padding: EdgeInsets.symmetric(vertical: 7),
             child: Row(
               children: <Widget>[
                 Expanded(
@@ -1664,7 +1721,7 @@ class _BrandTonesSection extends ConsumerWidget {
                     brand.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.w700,
                       color: DirectoColors.ink,
@@ -1680,7 +1737,7 @@ class _BrandTonesSection extends ConsumerWidget {
                       ref.read(alertServiceProvider).playBurst(tone: tone);
                     },
                   ),
-                  const SizedBox(width: 8),
+                  SizedBox(width: 8),
                 ],
               ],
             ),
@@ -1692,7 +1749,7 @@ class _BrandTonesSection extends ConsumerWidget {
 
 /// Direct-ordering storefront URL printed as QR on receipts.
 class _StorefrontSection extends ConsumerStatefulWidget {
-  const _StorefrontSection();
+  _StorefrontSection();
 
   @override
   ConsumerState<_StorefrontSection> createState() => _StorefrontSectionState();
@@ -1720,7 +1777,7 @@ class _StorefrontSectionState extends ConsumerState<_StorefrontSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const Row(
+        Row(
           children: <Widget>[
             Icon(Icons.qr_code_2_outlined,
                 color: DirectoColors.secondary, size: 24),
@@ -1752,7 +1809,7 @@ class _StorefrontSectionState extends ConsumerState<_StorefrontSection> {
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        SizedBox(height: 14),
         Row(
           children: <Widget>[
             Expanded(
@@ -1760,19 +1817,19 @@ class _StorefrontSectionState extends ConsumerState<_StorefrontSection> {
                 controller: _controller,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'URL du site de commande directe',
                   hintText: 'https://commander.monrestaurant.fr',
                   prefixIcon: Icon(Icons.link, color: DirectoColors.faint),
                 ),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   color: DirectoColors.ink,
                 ),
               ),
             ),
-            const SizedBox(width: 14),
+            SizedBox(width: 14),
             SizedBox(
               height: 56,
               child: OutlinedButton(
@@ -1785,16 +1842,16 @@ class _StorefrontSectionState extends ConsumerState<_StorefrontSection> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: DirectoColors.ink,
                   side:
-                      const BorderSide(color: DirectoColors.border, width: 1.5),
+                      BorderSide(color: DirectoColors.border, width: 1.5),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  textStyle: const TextStyle(
+                  textStyle: TextStyle(
                     fontSize: 15.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                child: const Text('Enregistrer'),
+                child: Text('Enregistrer'),
               ),
             ),
           ],
@@ -1806,7 +1863,7 @@ class _StorefrontSectionState extends ConsumerState<_StorefrontSection> {
 
 /// Backend-dependent features, marked "bientôt" (not wired yet).
 class _BientotSection extends StatelessWidget {
-  const _BientotSection();
+  _BientotSection();
 
   static const List<(IconData, String, String)> _features = [
     (
@@ -1841,7 +1898,7 @@ class _BientotSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const Text(
+        Text(
           'BIENTÔT',
           style: TextStyle(
             fontSize: 12,
@@ -1850,21 +1907,21 @@ class _BientotSection extends StatelessWidget {
             color: DirectoColors.faint,
           ),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         for (final (icon, title, subtitle) in _features)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
+            padding: EdgeInsets.symmetric(vertical: 9),
             child: Row(
               children: <Widget>[
                 Icon(icon, color: DirectoColors.faint, size: 24),
-                const SizedBox(width: 14),
+                SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                           color: DirectoColors.secondary,
@@ -1872,7 +1929,7 @@ class _BientotSection extends StatelessWidget {
                       ),
                       Text(
                         subtitle,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: DirectoColors.faint,
@@ -1883,12 +1940,12 @@ class _BientotSection extends StatelessWidget {
                 ),
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: DirectoColors.panel,
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Bientôt',
                     style: TextStyle(
                       fontSize: 12,
@@ -1897,8 +1954,8 @@ class _BientotSection extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                const Switch(value: false, onChanged: null),
+                SizedBox(width: 8),
+                Switch(value: false, onChanged: null),
               ],
             ),
           ),
@@ -1909,8 +1966,98 @@ class _BientotSection extends StatelessWidget {
 
 /// Compte: tenant/restaurant, locations, brands (rename in demo).
 /// Structure is multi-location ready even with one demo location.
+
+/// Owner PIN management for Récap/analytics.
+class _RecapPinCard extends ConsumerStatefulWidget {
+  @override ConsumerState<_RecapPinCard> createState() => _RecapPinCardState();
+}
+class _RecapPinCardState extends ConsumerState<_RecapPinCard> {
+  bool? _hasPin;
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    final has = await RecapPin.hasPin();
+    if (mounted) setState(() => _hasPin = has);
+  }
+  Future<String?> _askPin(String title, String hint) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(context: context, builder: (_) =>
+      AlertDialog(title: Text(title), content: TextField(
+        controller: controller, obscureText: true,
+        keyboardType: TextInputType.number, maxLength: 6,
+        decoration: InputDecoration(hintText: hint, counterText: '')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text('Valider'))]));
+    return result;
+  }
+  Future<void> _setOrChange() async {
+    if (_hasPin == true) {
+      final current = await _askPin('Code actuel', 'Code propriétaire actuel');
+      if (current == null || !mounted) return;
+      if (!await RecapPin.verify(current)) {
+        if (mounted) showSnack(context, 'Code actuel incorrect.');
+        return;
+      }
+    }
+    final next = await _askPin(_hasPin == true ? 'Nouveau code' : 'Créer le code',
+        '4 à 6 chiffres');
+    if (next == null || !mounted) return;
+    if (!RecapPin.isValidFormat(next)) {
+      showSnack(context, 'Le code doit contenir 4 à 6 chiffres.'); return;
+    }
+    final confirm = await _askPin('Confirmer le code', 'Répétez le code');
+    if (confirm != next) {
+      if (mounted) showSnack(context, 'Les codes ne correspondent pas.');
+      return;
+    }
+    await RecapPin.setPin(next);
+    await _load();
+    if (mounted) showSnack(context, 'Code propriétaire enregistré.');
+  }
+  Future<void> _remove() async {
+    final current = await _askPin('Code actuel', 'Code propriétaire actuel');
+    if (current == null || !mounted) return;
+    if (!await RecapPin.verify(current)) {
+      if (mounted) showSnack(context, 'Code actuel incorrect.');
+      return;
+    }
+    await RecapPin.clear();
+    await _load();
+    if (mounted) showSnack(context,
+      'Code supprimé. Le récap demandera d’en créer un à la prochaine ouverture en service réel.');
+  }
+  @override Widget build(BuildContext context) {
+    final demo = ref.watch(settingsProvider.select((s) => s.demoMode));
+    return Container(padding: EdgeInsets.all(20),
+      decoration: BoxDecoration(color: DirectoColors.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DirectoColors.border)),
+      child: Row(children: [
+        Icon(Icons.lock_outline, size: 28, color: DirectoColors.terracotta),
+        SizedBox(width: 16),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Code propriétaire du récap',
+            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: DirectoColors.ink)),
+          SizedBox(height: 4),
+          Text(_hasPin == null ? 'Chargement…'
+            : _hasPin! ? 'Activé : le récap et les chiffres demandent le code, verrouillage en quittant l’onglet et après 2 minutes.'
+            : 'Non défini : il sera demandé à la première ouverture du récap en service réel.',
+            style: TextStyle(fontSize: 14, color: DirectoColors.secondary)),
+          if (demo) Text('Mode démo : récap visible sans code.',
+            style: TextStyle(fontSize: 13, color: DirectoColors.warnText, fontWeight: FontWeight.w600)),
+        ])),
+        SizedBox(width: 12),
+        if (_hasPin == true) OutlinedButton(onPressed: _remove, child: Text('Supprimer')),
+        SizedBox(width: 8),
+        FilledButton(onPressed: _hasPin == null ? null : _setOrChange,
+          child: Text(_hasPin == true ? 'Changer' : 'Définir')),
+      ]));
+  }
+}
+
 class _AccountSection extends ConsumerWidget {
-  const _AccountSection();
+  _AccountSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1922,7 +2069,7 @@ class _AccountSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const Row(
+        Row(
           children: <Widget>[
             Icon(Icons.account_circle_outlined,
                 color: DirectoColors.secondary, size: 24),
@@ -1939,7 +2086,7 @@ class _AccountSection extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: 10),
         _AccountRow(
           label: 'Restaurant / compte',
           value: settings.restaurantName,
@@ -1955,8 +2102,8 @@ class _AccountSection extends ConsumerWidget {
           value: '${brands.length} marque${brands.length > 1 ? 's' : ''} · '
               '${brands.fold<int>(0, (sum, b) => sum + b.stores.length)} magasins',
         ),
-        const SizedBox(height: 14),
-        const Text(
+        SizedBox(height: 14),
+        Text(
           'EMPLACEMENTS',
           style: TextStyle(
             fontSize: 12,
@@ -1968,11 +2115,11 @@ class _AccountSection extends ConsumerWidget {
         for (final location in locations)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.location_on_outlined,
+            leading: Icon(Icons.location_on_outlined,
                 color: DirectoColors.terracotta),
             title: Text(
               location.name,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w700,
                 color: DirectoColors.ink,
@@ -1981,15 +2128,15 @@ class _AccountSection extends ConsumerWidget {
             subtitle: Text(
               '${brands.where((b) => b.locationId == location.id).length} '
               'marque(s) sur cet emplacement',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
                 color: DirectoColors.secondary,
               ),
             ),
           ),
-        const SizedBox(height: 8),
-        const Text(
+        SizedBox(height: 8),
+        Text(
           'MARQUES',
           style: TextStyle(
             fontSize: 12,
@@ -2006,7 +2153,7 @@ class _AccountSection extends ConsumerWidget {
               brand.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w700,
                 color: DirectoColors.ink,
@@ -2015,7 +2162,7 @@ class _AccountSection extends ConsumerWidget {
             subtitle: Text(
               '${brand.stores.map((s) => s.provider.label).join(' · ')}'
               '${brand.open ? '' : ' · en pause'}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
                 color: DirectoColors.secondary,
@@ -2024,18 +2171,18 @@ class _AccountSection extends ConsumerWidget {
             trailing: settings.demoMode
                 ? IconButton(
                     tooltip: 'Renommer la marque (démo)',
-                    icon: const Icon(Icons.edit_outlined,
+                    icon: Icon(Icons.edit_outlined,
                         color: DirectoColors.secondary),
                     onPressed: () => _renameBrand(context, ref, brand),
                   )
                 : null,
           ),
         if (!settings.demoMode)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 6),
             child: Text(
               'En production, les marques viennent du serveur '
-              '(GET /brands) et se renomment côté DirectoBack.',
+              'et se renomment depuis votre espace Directo.',
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
@@ -2057,20 +2204,20 @@ class _AccountSection extends ConsumerWidget {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Renommer la marque'),
+        title: Text('Renommer la marque'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nom de la marque'),
+          decoration: InputDecoration(labelText: 'Nom de la marque'),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Annuler'),
+            child: Text('Annuler'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Enregistrer'),
+            child: Text('Enregistrer'),
           ),
         ],
       ),
@@ -2084,7 +2231,7 @@ class _AccountSection extends ConsumerWidget {
 }
 
 class _AccountRow extends StatelessWidget {
-  const _AccountRow({required this.label, required this.value});
+  _AccountRow({required this.label, required this.value});
 
   final String label;
   final String value;
@@ -2092,7 +2239,7 @@ class _AccountRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: EdgeInsets.symmetric(vertical: 5),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -2100,7 +2247,7 @@ class _AccountRow extends StatelessWidget {
             width: 190,
             child: Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: DirectoColors.secondary,
@@ -2110,7 +2257,7 @@ class _AccountRow extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 color: DirectoColors.ink,
@@ -2125,7 +2272,7 @@ class _AccountRow extends StatelessWidget {
 
 /// Supplier order cut-off reminder: banner 60 min before cut-off.
 class _SupplierSection extends ConsumerStatefulWidget {
-  const _SupplierSection();
+  _SupplierSection();
 
   @override
   ConsumerState<_SupplierSection> createState() => _SupplierSectionState();
@@ -2163,20 +2310,20 @@ class _SupplierSectionState extends ConsumerState<_SupplierSection> {
           onChanged: notifier.setSupplierReminder,
         ),
         if (settings.supplierReminder) ...<Widget>[
-          const SizedBox(height: 14),
+          SizedBox(height: 14),
           Row(
             children: <Widget>[
               Expanded(
                 child: TextField(
                   controller: _nameController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Fournisseur',
                     hintText: 'Ex. Boucherie Martin',
                   ),
                   onSubmitted: (value) => notifier.setSupplier(name: value),
                 ),
               ),
-              const SizedBox(width: 14),
+              SizedBox(width: 14),
               SizedBox(
                 height: 56,
                 child: OutlinedButton.icon(
@@ -2198,7 +2345,7 @@ class _SupplierSectionState extends ConsumerState<_SupplierSection> {
                       );
                     }
                   },
-                  icon: const Icon(Icons.schedule_outlined),
+                  icon: Icon(Icons.schedule_outlined),
                   label: Text('Clôture ${settings.supplierCutoff}'),
                 ),
               ),

@@ -60,10 +60,10 @@ class DiscoveredPrinter {
 /// addresses (.50, .100, .200…) come first so results appear fast.
 List<String> subnetHosts(String localIp) {
   final parts = localIp.split('.');
-  if (parts.length != 4) return const [];
+  if (parts.length != 4) return [];
   final prefix = parts.take(3).join('.');
   final self = int.tryParse(parts[3]);
-  if (self == null) return const [];
+  if (self == null) return [];
   const priority = [50, 100, 200, 51, 101, 150, 10, 20, 30, 40, 60, 70, 80, 90];
   final ordered = <int>[
     for (final h in priority)
@@ -159,6 +159,12 @@ class PrinterService {
         ? 'Pas de couverts'
         : 'Couverts : ${order.cutleryCount}');
     if (order.courierName != null) lines.add('Livreur : ${order.courierName}');
+    final earlyNote = order.note?.trim();
+    if (earlyNote != null && earlyNote.isNotEmpty) {
+      lines.add('-' * _width);
+      lines.add('*** INSTRUCTIONS CLIENT ***');
+      lines.add(earlyNote);
+    }
     lines.add('-' * _width);
     for (final item in order.items) {
       lines.add(row('${item.quantity} x ${item.name.toUpperCase()}',
@@ -342,7 +348,7 @@ class PrinterService {
   }) async {
     final trimmed = host.trim();
     if (trimmed.isEmpty) {
-      throw const PrinterException(
+      throw PrinterException(
         "Aucune imprimante configurée. Renseignez l'adresse IP "
         'dans Réglages.',
       );
@@ -385,13 +391,13 @@ class PrinterService {
     try {
       addresses = await localIpv4Addresses();
     } catch (_) {
-      throw const PrinterException(
+      throw PrinterException(
         'Impossible de lire le réseau Wi-Fi de la tablette.',
       );
     }
     final localIp = pickLocalIpv4(addresses);
     if (localIp == null) {
-      throw const PrinterException(
+      throw PrinterException(
         'Aucun réseau Wi-Fi détecté. Connectez la tablette au '
         'Wi-Fi du restaurant puis réessayez.',
       );
@@ -430,7 +436,7 @@ class PrinterService {
   Future<List<DiscoveredPrinter>> listPairedBluetooth() async {
     try {
       final raw = await _btChannel.invokeListMethod<dynamic>('listPaired');
-      if (raw == null) return const [];
+      if (raw == null) return [];
       return [
         for (final entry in raw)
           if (entry is Map)
@@ -445,7 +451,7 @@ class PrinterService {
     } on PlatformException catch (e) {
       throw PrinterException(_bluetoothMessage(e));
     } on MissingPluginException {
-      throw const PrinterException(
+      throw PrinterException(
         'Bluetooth non disponible sur cet appareil.',
       );
     }
@@ -465,7 +471,7 @@ class PrinterService {
   /// Send raw ESC/POS [bytes] to a paired Bluetooth printer (SPP).
   Future<void> printBluetoothBytes(String address, List<int> bytes) async {
     if (address.trim().isEmpty) {
-      throw const PrinterException(
+      throw PrinterException(
         'Aucune imprimante Bluetooth sélectionnée (Réglages).',
       );
     }
@@ -477,7 +483,7 @@ class PrinterService {
     } on PlatformException catch (e) {
       throw PrinterException(_bluetoothMessage(e));
     } on MissingPluginException {
-      throw const PrinterException(
+      throw PrinterException(
         'Bluetooth non disponible sur cet appareil.',
       );
     }

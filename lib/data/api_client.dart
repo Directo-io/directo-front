@@ -103,7 +103,7 @@ class DirectoApiClient {
     } else if (decoded is Map && decoded['orders'] is List) {
       rawList = decoded['orders'] as List<dynamic>;
     } else {
-      throw const ApiException(
+      throw ApiException(
           'Réponse serveur inattendue (liste des commandes)');
     }
     return rawList
@@ -131,7 +131,7 @@ class DirectoApiClient {
     if (decoded is Map) {
       return parseOrder(decoded.cast<String, dynamic>());
     }
-    throw const ApiException('Réponse serveur inattendue (commande)');
+    throw ApiException('Réponse serveur inattendue (commande)');
   }
 
   /// POST /orders/:id/reject with {reason}.
@@ -256,7 +256,7 @@ class DirectoApiClient {
         ));
     List<dynamic> listOf(dynamic v, String key) => v is List
         ? v
-        : (v is Map && v[key] is List ? v[key] as List : const []);
+        : (v is Map && v[key] is List ? v[key] as List : []);
     final storesByBrand = <String, List<BrandStore>>{};
     for (final raw in listOf(storesRaw, 'stores').whereType<Map>()) {
       final s = raw.cast<String, dynamic>();
@@ -297,7 +297,7 @@ class DirectoApiClient {
     } else if (decoded is Map && decoded['brands'] is List) {
       rawList = decoded['brands'] as List<dynamic>;
     } else {
-      throw const ApiException('Réponse serveur inattendue (marques)');
+      throw ApiException('Réponse serveur inattendue (marques)');
     }
     return rawList
         .whereType<Map<dynamic, dynamic>>()
@@ -338,7 +338,7 @@ class DirectoApiClient {
         nextCursor: _string(decoded['nextCursor']),
       );
     }
-    throw const ApiException('Réponse serveur inattendue (historique)');
+    throw ApiException('Réponse serveur inattendue (historique)');
   }
 
   /// GET /owner/brands/:brandId/notifications — OpenAPI
@@ -351,7 +351,7 @@ class DirectoApiClient {
           headers: headers,
         ));
     if (decoded is Map) return decoded.cast<String, dynamic>();
-    throw const ApiException('Réponse serveur inattendue (notifications)');
+    throw ApiException('Réponse serveur inattendue (notifications)');
   }
 
   /// PUT /owner/brands/:brandId/notifications — OpenAPI
@@ -436,7 +436,7 @@ class DirectoApiClient {
           headers: headers,
         ));
     if (decoded is! List) {
-      throw const ApiException('Réponse serveur inattendue (menu)');
+      throw ApiException('Réponse serveur inattendue (menu)');
     }
     return decoded
         .whereType<Map<dynamic, dynamic>>()
@@ -533,7 +533,7 @@ class DirectoApiClient {
     } else if (decoded is Map && decoded['refunds'] is List) {
       rawList = decoded['refunds'] as List<dynamic>;
     } else {
-      throw const ApiException('Réponse serveur inattendue (remboursements)');
+      throw ApiException('Réponse serveur inattendue (remboursements)');
     }
     return rawList
         .whereType<Map<dynamic, dynamic>>()
@@ -558,7 +558,7 @@ class DirectoApiClient {
       ),
       provider: provider,
       brandName: _brandNameOf(json),
-      brandId: _nestedId(json, 'brand', const ['brandId', 'brand_id']),
+      brandId: _nestedId(json, 'brand', ['brandId', 'brand_id']),
       reason: _string(json['reason'] ?? json['motif'])?.trim() ??
           'Remboursement plateforme',
       amountCents: (_int(json['amountCents'] ?? json['refundCents']) ??
@@ -598,7 +598,7 @@ class DirectoApiClient {
     try {
       response = await run(await _headers).timeout(_timeout);
     } on TimeoutException {
-      throw const ApiException('Le serveur ne répond pas (délai dépassé)');
+      throw ApiException('Le serveur ne répond pas (délai dépassé)');
     } on http.ClientException catch (e) {
       throw ApiException('Connexion impossible : ${e.message}');
     } catch (e) {
@@ -637,7 +637,7 @@ class DirectoApiClient {
 
   String? _errorMessage(dynamic decoded) {
     if (decoded is Map) {
-      for (final key in const ['message', 'error', 'detail']) {
+      for (final key in ['message', 'error', 'detail']) {
         final value = decoded[key];
         if (value is String && value.trim().isNotEmpty) return value;
       }
@@ -711,10 +711,10 @@ class DirectoApiClient {
         json['customerOrderCount'] ?? json['customerOrders'],
       ),
       brandName: _brandNameOf(json),
-      brandId: _nestedId(json, 'brand', const ['brandId', 'brand_id']),
-      storeId: _nestedId(json, 'store', const ['storeId', 'store_id']),
+      brandId: _nestedId(json, 'brand', ['brandId', 'brand_id']),
+      storeId: _nestedId(json, 'store', ['storeId', 'store_id']),
       locationId:
-          _nestedId(json, 'location', const ['locationId', 'location_id']),
+          _nestedId(json, 'location', ['locationId', 'location_id']),
       prepStage: prepStageFromApi(_string(json['prepStage'] ??
           json['prep_stage'] ??
           json['stage'] ??
@@ -736,7 +736,7 @@ class DirectoApiClient {
   /// nested schedule{...}; isScheduled/orderType flags fall back
   /// to promised/pickup fields. Null = ASAP.
   static DateTime? _scheduledFor(Map<String, dynamic> json) {
-    for (final key in const [
+    for (final key in [
       'scheduledFor',
       'scheduledAt',
       'scheduledPickupAt',
@@ -847,7 +847,7 @@ class DirectoApiClient {
       open: _openOf(json),
       tone: (_int(json['tone']) ?? 1).clamp(0, 2),
       locationId:
-          _nestedId(json, 'location', const ['locationId', 'location_id']),
+          _nestedId(json, 'location', ['locationId', 'location_id']),
       locationName: location is Map ? _string(location['name']) : null,
       stores: storesRaw is List
           ? storesRaw
@@ -871,12 +871,12 @@ class DirectoApiClient {
               })
               .where((store) => store.storeId.isNotEmpty)
               .toList()
-          : const [],
+          : [],
     );
   }
 
   static List<OrderItem> _parseItems(dynamic raw) {
-    if (raw is! List) return const [];
+    if (raw is! List) return [];
     return raw.whereType<Map<dynamic, dynamic>>().map((entry) {
       final json = entry.cast<String, dynamic>();
       final quantity = _int(json['quantity'] ?? json['qty']) ?? 1;
@@ -900,7 +900,7 @@ class DirectoApiClient {
   /// Modifiers arrive either as plain strings ("Sans oignon") or as
   /// objects {name, priceCents|price, quantity|qty}.
   static List<OrderModifier> _parseModifiers(dynamic raw) {
-    if (raw is! List) return const [];
+    if (raw is! List) return [];
     final modifiers = <OrderModifier>[];
     for (final entry in raw) {
       if (entry is String) {

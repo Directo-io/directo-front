@@ -28,7 +28,9 @@ void main() {
   }
 
   test('accept sends prepTimeSeconds, not prepMinutes', () async {
-    final api = clientWith({'POST /orders/o1/accept': {'success': true}});
+    final api = clientWith({
+      'POST /orders/o1/accept': {'success': true}
+    });
     await api.acceptOrder('o1', 15);
     expect(jsonDecode(requests.single.body), {'prepTimeSeconds': 900});
     expect(requests.single.headers['Authorization'], 'Bearer tok');
@@ -60,20 +62,26 @@ void main() {
   });
 
   test('prep stage emballage uses verified enum', () async {
-    final api = clientWith({'POST /orders/o1/prep-stage': {'success': true}});
+    final api = clientWith({
+      'POST /orders/o1/prep-stage': {'success': true}
+    });
     await api.setPrepStage('o1', PrepStage.emballage);
     expect(jsonDecode(requests.single.body),
         {'stage': 'ready_for_collection_soon'});
   });
 
   test('deliveroo handoff is prep-stage collected', () async {
-    final api = clientWith({'POST /orders/o1/prep-stage': {'success': true}});
+    final api = clientWith({
+      'POST /orders/o1/prep-stage': {'success': true}
+    });
     await api.handoffOrder('o1', provider: Provider.deliveroo);
     expect(jsonDecode(requests.single.body), {'stage': 'collected'});
   });
 
   test('sync-status is the Deliveroo ack body', () async {
-    final api = clientWith({'POST /orders/o1/sync-status': {'success': true}});
+    final api = clientWith({
+      'POST /orders/o1/sync-status': {'success': true}
+    });
     await api.sendSyncStatus('o1');
     expect(jsonDecode(requests.single.body), {'status': 'succeeded'});
   });
@@ -131,8 +139,8 @@ void main() {
   });
 
   test('uber store pause uses verified update-store-status', () async {
-    final api = clientWith(
-        {'POST /uber/delivery/store/ext-1/update-store-status': {}});
+    final api =
+        clientWith({'POST /uber/delivery/store/ext-1/update-store-status': {}});
     await api.setStoreOpen('s1', false,
         store: const BrandStore(
             storeId: 's1', provider: Provider.uberEats, externalId: 'ext-1'));
@@ -271,11 +279,11 @@ void main() {
     expect(requests.first.url.query, contains('brandId=b1'));
     final settings = await api.fetchNotificationSettings('b1');
     expect(settings['brandId'], 'b1');
-    await api.updateNotificationSettings('b1',
-        channels: {
-          'inApp': {'enabled': true, 'sound': false}
-        },
-        events: {'newOrder': true});
+    await api.updateNotificationSettings('b1', channels: {
+      'inApp': {'enabled': true, 'sound': false}
+    }, events: {
+      'newOrder': true
+    });
     expect(requests.last.method, 'PUT');
     expect(jsonDecode(requests.last.body)['events'], {'newOrder': true});
   });

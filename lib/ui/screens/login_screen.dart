@@ -9,9 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
 import '../../data/auth_service.dart';
 import '../../data/providers.dart';
+import '../widgets/directo_logo.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  LoginScreen({super.key});
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -74,30 +75,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final auth = ref.watch(authServiceProvider);
     final firebaseReady = ref.watch(firebaseReadyProvider);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: DirectoColors.bg,
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
+          padding: EdgeInsets.all(32),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Column(
+            constraints: BoxConstraints(maxWidth: 480),
+            child: Container(padding: EdgeInsets.all(36), decoration: BoxDecoration(color: DirectoColors.card, borderRadius: BorderRadius.circular(20), border: Border.all(color: DirectoColors.border)), child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Center(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: Image.asset(
-                      'assets/branding/directo-logo.png',
-                      width: 84,
-                      height: 84,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Connexion Directo',
+                Center(child: DirectoLogo(height: 54)),
+                SizedBox(height: 20),
+                Text(
+                  'Connexion',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 28,
@@ -105,8 +96,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     color: DirectoColors.ink,
                   ),
                 ),
-                const SizedBox(height: 8),
-                const Text(
+                SizedBox(height: 8),
+                Text(
                   'Connectez-vous avec le compte de votre restaurant '
                   'pour recevoir les commandes en direct.',
                   textAlign: TextAlign.center,
@@ -117,26 +108,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     color: DirectoColors.secondary,
                   ),
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: 28),
                 if (!auth.isConfigured &&
                     firebaseReady.valueOrNull == false) ...<Widget>[
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: DirectoColors.warnBg,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: <Widget>[
                         Icon(Icons.warning_amber_outlined,
                             color: DirectoColors.warnText),
                         SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'Firebase non configuré sur cette tablette. '
-                            'La connexion réelle nécessite la '
-                            'configuration Directo (voir README). '
-                            'Le mode démo reste disponible.',
+                            'Connexion indisponible sur cette tablette pour le moment. Le mode démo reste disponible.',
                             style: TextStyle(
                               fontSize: 14.5,
                               height: 1.4,
@@ -148,7 +136,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  SizedBox(height: 20),
                 ],
                 TextField(
                   controller: _emailController,
@@ -156,31 +144,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   textInputAction: TextInputAction.next,
                   autocorrect: false,
                   enableSuggestions: false,
-                  autofillHints: const [AutofillHints.email],
-                  decoration: const InputDecoration(
+                  autofillHints: [AutofillHints.email],
+                  decoration: InputDecoration(
                     labelText: 'E-mail du restaurant',
                     hintText: 'restaurant@exemple.fr',
                     prefixIcon:
                         Icon(Icons.mail_outline, color: DirectoColors.faint),
                   ),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16.5,
                     fontWeight: FontWeight.w600,
                     color: DirectoColors.ink,
                   ),
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
                 TextField(
                   controller: _passwordController,
                   obscureText: !_passwordVisible,
                   textInputAction: TextInputAction.done,
                   autocorrect: false,
                   enableSuggestions: false,
-                  autofillHints: const [AutofillHints.password],
+                  autofillHints: [AutofillHints.password],
                   onSubmitted: (_) => _busy ? null : _signIn(),
                   decoration: InputDecoration(
                     labelText: 'Mot de passe',
-                    prefixIcon: const Icon(Icons.lock_outline,
+                    prefixIcon: Icon(Icons.lock_outline,
                         color: DirectoColors.faint),
                     suffixIcon: IconButton(
                       tooltip: _passwordVisible ? 'Masquer' : 'Afficher',
@@ -194,29 +182,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ),
                   ),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16.5,
                     fontWeight: FontWeight.w600,
                     color: DirectoColors.ink,
                   ),
                 ),
                 if (_error != null) ...<Widget>[
-                  const SizedBox(height: 16),
+                  SizedBox(height: 16),
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: DirectoColors.statusNouvelleBg,
+                      color: DirectoColors.etaRedBg,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Row(
                       children: <Widget>[
-                        const Icon(Icons.error_outline,
+                        Icon(Icons.error_outline,
                             color: DirectoColors.red),
-                        const SizedBox(width: 10),
+                        SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             _error!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: DirectoColors.red,
@@ -227,7 +215,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 24),
+                Align(alignment: Alignment.centerRight, child: TextButton(
+                  onPressed: _busy ? null : () async {
+                    final email = _emailController.text.trim();
+                    if (email.isEmpty) { setState(() => _error = 'Entrez votre e-mail pour réinitialiser le mot de passe.'); return; }
+                    try { await ref.read(authServiceProvider).sendPasswordReset(email);
+                      if (mounted) setState(() => _error = 'E-mail de réinitialisation envoyé à $email.');
+                    } on AuthException catch (e) { if (mounted) setState(() => _error = e.message); }
+                  }, child: Text('Mot de passe oublié ?'))),
+                SizedBox(height: 8),
                 SizedBox(
                   height: 60,
                   child: FilledButton(
@@ -237,13 +233,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      textStyle: const TextStyle(
+                      textStyle: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     child: _busy
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 24,
                             height: 24,
                             child: CircularProgressIndicator(
@@ -251,24 +247,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               color: Colors.white,
                             ),
                           )
-                        : const Text('Se connecter'),
+                        : Text('Se connecter'),
                   ),
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14),
                 SizedBox(
                   height: 56,
                   child: OutlinedButton.icon(
                     onPressed: _busy ? null : _demoBypass,
-                    icon: const Icon(Icons.science_outlined),
-                    label: const Text('Continuer en mode démo'),
+                    icon: Icon(Icons.science_outlined),
+                    label: Text('Continuer en mode démo'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: DirectoColors.ink,
-                      side: const BorderSide(
+                      side: BorderSide(
                           color: DirectoColors.border, width: 1.5),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      textStyle: const TextStyle(
+                      textStyle: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                       ),
@@ -276,7 +272,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ),
               ],
-            ),
+            )),
           ),
         ),
       ),

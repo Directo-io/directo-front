@@ -8,14 +8,14 @@ export 'printer_socket_stub.dart' show PrinterSocketException;
 Future<void> sendPrinterBytes(String host, int port, List<int> bytes) async {
   Socket? socket;
   try {
-    socket = await Socket.connect(host, port,
-        timeout: const Duration(seconds: 5));
+    socket =
+        await Socket.connect(host, port, timeout: Duration(seconds: 5));
     socket.add(bytes);
-    await socket.flush().timeout(const Duration(seconds: 5));
+    await socket.flush().timeout(Duration(seconds: 5));
   } on SocketException {
-    throw const PrinterSocketException('unreachable');
+    throw PrinterSocketException('unreachable');
   } on TimeoutException {
-    throw const PrinterSocketException('timeout');
+    throw PrinterSocketException('timeout');
   } finally {
     await socket?.close();
   }
@@ -44,6 +44,6 @@ Future<List<String>> localIpv4Addresses() async {
         for (final addr in iface.addresses) addr.address,
     ];
   } catch (_) {
-    throw const PrinterSocketException('noNetwork');
+    throw PrinterSocketException('noNetwork');
   }
 }

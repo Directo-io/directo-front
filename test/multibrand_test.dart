@@ -180,8 +180,7 @@ void main() {
       );
       final brand = notifier.state.first;
       final store = brand.stores.first;
-      final error =
-          await notifier.setStoreOpen(brand.id, store.storeId, false);
+      final error = await notifier.setStoreOpen(brand.id, store.storeId, false);
       expect(error, contains('Échec'));
       expect(
         notifier.byId(brand.id)!.storeFor(store.provider)!.open,

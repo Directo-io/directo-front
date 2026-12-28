@@ -35,9 +35,8 @@ class FirebaseConfig {
         defaultValue: 'platto-11fee'),
     this.authDomain = const String.fromEnvironment('FIREBASE_AUTH_DOMAIN',
         defaultValue: 'platto-11fee.firebaseapp.com'),
-    this.storageBucket =
-        const String.fromEnvironment('FIREBASE_STORAGE_BUCKET',
-            defaultValue: 'platto-11fee.firebasestorage.app'),
+    this.storageBucket = const String.fromEnvironment('FIREBASE_STORAGE_BUCKET',
+        defaultValue: 'platto-11fee.firebasestorage.app'),
   });
 
   final String apiKey;
@@ -118,9 +117,8 @@ class AuthService {
     await init(); // retry: transient init failure must not brick login
     final auth = _auth;
     if (auth == null) {
-      throw const AuthException(
-        'Firebase non configuré sur cette tablette. '
-        'Utilisez le mode démo en attendant.',
+      throw AuthException(
+        'Connexion indisponible sur cette tablette. Utilisez le mode démo en attendant.',
       );
     }
     try {
@@ -130,12 +128,20 @@ class AuthService {
       );
       final user = credential.user;
       if (user == null) {
-        throw const AuthException('Connexion échouée. Réessayez.');
+        throw AuthException('Connexion échouée. Réessayez.');
       }
       return user;
     } on FirebaseAuthException catch (e) {
       throw AuthException(frenchAuthError(e.code));
     }
+  }
+
+  Future<void> sendPasswordReset(String email) async {
+    await init();
+    final auth = _auth;
+    if (auth == null) throw AuthException('Connexion indisponible sur cette tablette.');
+    try { await auth.sendPasswordResetEmail(email: email.trim()); }
+    on FirebaseAuthException catch (e) { throw AuthException(frenchAuthError(e.code)); }
   }
 
   Future<void> signOut() async {
@@ -178,11 +184,10 @@ String frenchAuthError(String code) => switch (code) {
       'wrong-password' ||
       'invalid-credential' =>
         'E-mail ou mot de passe incorrect.',
-      'too-many-requests' =>
-        'Trop de tentatives. Patientez quelques minutes.',
+      'too-many-requests' => 'Trop de tentatives. Patientez quelques minutes.',
       'network-request-failed' =>
         'Pas de connexion internet. Vérifiez le Wi-Fi.',
       'operation-not-allowed' =>
-        'Connexion par e-mail non activée côté Firebase.',
-      _ => 'Connexion échouée ($code). Réessayez.',
+        'Connexion par e-mail non activée. Contactez Directo.',
+      _ => 'Connexion échouée. Réessayez.',
     };

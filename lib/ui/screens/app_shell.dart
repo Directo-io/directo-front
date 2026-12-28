@@ -20,7 +20,7 @@ import 'orders_screen.dart';
 /// (Commandes / Produits / Historique). Réglages opens from the
 /// top-bar gear as its own page.
 class AppShell extends ConsumerStatefulWidget {
-  const AppShell({super.key});
+  AppShell({super.key});
 
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
@@ -71,8 +71,8 @@ class _AppShellState extends ConsumerState<AppShell>
     final go = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Recevoir les commandes en arrière-plan'),
-        content: const Text(
+        title: Text('Recevoir les commandes en arrière-plan'),
+        content: Text(
           'Directo doit continuer à recevoir les commandes même '
           'quand l\'application est en arrière-plan ou l\'écran éteint. '
           'Pour cela, autorisez les notifications et exemptez Directo '
@@ -84,11 +84,11 @@ class _AppShellState extends ConsumerState<AppShell>
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Plus tard'),
+            child: Text('Plus tard'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Autoriser'),
+            child: Text('Autoriser'),
           ),
         ],
       ),
@@ -136,7 +136,7 @@ class _AppShellState extends ConsumerState<AppShell>
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const _OnboardingWizard(),
+      builder: (context) => _OnboardingWizard(),
     );
   }
 
@@ -168,15 +168,15 @@ class _AppShellState extends ConsumerState<AppShell>
       backgroundColor: DirectoColors.bg,
       body: Column(
         children: <Widget>[
-          const TopBar(),
+          TopBar(),
           if (showOffline)
             Container(
               width: double.infinity,
               color: DirectoColors.red,
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+              padding: EdgeInsets.symmetric(horizontal: 22, vertical: 10),
               child: Row(
                 children: <Widget>[
-                  Icon(Icons.wifi_off, color: Colors.white, size: 20),
+                  Icon(Icons.wifi_off, color: DirectoColors.card, size: 20),
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -185,7 +185,7 @@ class _AppShellState extends ConsumerState<AppShell>
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: DirectoColors.card,
                       ),
                     ),
                   ),
@@ -195,26 +195,26 @@ class _AppShellState extends ConsumerState<AppShell>
           for (final (brand, store) in offlineStores)
             Container(
               width: double.infinity,
-              color: const Color(0xFFB45309),
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+              color: Color(0xFFB45309),
+              padding: EdgeInsets.symmetric(horizontal: 22, vertical: 8),
               child: Row(
                 children: <Widget>[
-                  const Icon(Icons.cloud_off_outlined,
-                      color: Colors.white, size: 22),
-                  const SizedBox(width: 10),
+                  Icon(Icons.cloud_off_outlined,
+                      color: DirectoColors.card, size: 22),
+                  SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       'Magasin hors ligne : ${brand.shortName} sur '
                       '${store.provider.label} — les commandes sont '
                       'bloquées côté plateforme.',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: DirectoColors.card,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  SizedBox(width: 12),
                   SizedBox(
                     height: 48,
                     child: FilledButton(
@@ -232,14 +232,14 @@ class _AppShellState extends ConsumerState<AppShell>
                         );
                       },
                       style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFFB45309),
-                        textStyle: const TextStyle(
+                        backgroundColor: DirectoColors.card,
+                        foregroundColor: Color(0xFFB45309),
+                        textStyle: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      child: const Text('Rouvrir'),
+                      child: Text('Rouvrir'),
                     ),
                   ),
                 ],
@@ -249,16 +249,16 @@ class _AppShellState extends ConsumerState<AppShell>
             Container(
               width: double.infinity,
               color: DirectoColors.warnBg,
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+              padding: EdgeInsets.symmetric(horizontal: 22, vertical: 12),
               child: Row(
                 children: <Widget>[
-                  const Icon(Icons.local_shipping_outlined,
+                  Icon(Icons.local_shipping_outlined,
                       color: DirectoColors.warnText, size: 22),
-                  const SizedBox(width: 10),
+                  SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       supplierDue,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: DirectoColors.warnText,
@@ -271,7 +271,7 @@ class _AppShellState extends ConsumerState<AppShell>
           Expanded(
             child: IndexedStack(
               index: _index,
-              children: const <Widget>[
+              children: <Widget>[
                 OrdersScreen(),
                 MenuScreen(),
                 HistoryScreen(),
@@ -292,7 +292,7 @@ class _AppShellState extends ConsumerState<AppShell>
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({
+  _BottomNav({
     required this.index,
     required this.nouvellesCount,
     required this.refundsUnread,
@@ -309,8 +309,8 @@ class _BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: DirectoColors.bg,
+      decoration: BoxDecoration(
+        color: DirectoColors.card,
         border: Border(top: BorderSide(color: DirectoColors.border)),
       ),
       child: SafeArea(
@@ -345,7 +345,7 @@ class _BottomNav extends StatelessWidget {
 }
 
 class _NavItem extends StatelessWidget {
-  const _NavItem({
+  _NavItem({
     required this.icon,
     required this.label,
     required this.active,
@@ -366,7 +366,7 @@ class _NavItem extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          padding: EdgeInsets.symmetric(vertical: 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -379,9 +379,9 @@ class _NavItem extends StatelessWidget {
                       top: -6,
                       right: -14,
                       child: Container(
-                        constraints: const BoxConstraints(minWidth: 20),
+                        constraints: BoxConstraints(minWidth: 20),
                         height: 20,
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        padding: EdgeInsets.symmetric(horizontal: 5),
                         decoration: BoxDecoration(
                           color: DirectoColors.terracotta,
                           borderRadius: BorderRadius.circular(10),
@@ -389,17 +389,17 @@ class _NavItem extends StatelessWidget {
                         alignment: Alignment.center,
                         child: Text(
                           '$badge',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                            color: DirectoColors.card,
                           ),
                         ),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 3),
+              SizedBox(height: 3),
               Text(
                 label,
                 style: TextStyle(
@@ -419,7 +419,7 @@ class _NavItem extends StatelessWidget {
 /// Onboarding wizard (first launch): restaurant, marques,
 /// imprimante, test. Demo-safe, every step skippable.
 class _OnboardingWizard extends ConsumerStatefulWidget {
-  const _OnboardingWizard();
+  _OnboardingWizard();
 
   @override
   ConsumerState<_OnboardingWizard> createState() => _OnboardingWizardState();
@@ -462,16 +462,16 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                const Text(
+                Text(
                   'Toutes vos commandes Uber Eats et Deliveroo, '
                   'toutes vos marques, une seule tablette. '
                   'Comment s\'appelle votre restaurant ?',
                   style: TextStyle(fontSize: 15.5, height: 1.45),
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
                 TextField(
                   controller: _nameController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Nom du restaurant',
                   ),
                 ),
@@ -481,25 +481,25 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                const Text(
+                Text(
                   'Chaque marque a ses magasins Uber/Deliveroo, '
                   'sa pause et son son d\'alerte. '
                   'En démo, voici vos marques :',
                   style: TextStyle(fontSize: 15.5, height: 1.45),
                 ),
-                const SizedBox(height: 12),
+                SizedBox(height: 12),
                 for (final brand in brands)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    padding: EdgeInsets.symmetric(vertical: 5),
                     child: Row(
                       children: <Widget>[
-                        const Icon(Icons.storefront_outlined,
+                        Icon(Icons.storefront_outlined,
                             color: DirectoColors.terracotta),
-                        const SizedBox(width: 10),
+                        SizedBox(width: 10),
                         Expanded(child: Text(brand.name)),
                         Text(
                           brand.stores.map((s) => s.provider.label).join(' · '),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: DirectoColors.secondary,
@@ -523,26 +523,26 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
                           '(Wi-Fi ou Bluetooth) dans Imprimantes. '
                           'Sans imprimante, le ticket s\'affiche '
                           'en aperçu.',
-                  style: const TextStyle(fontSize: 15.5, height: 1.45),
+                  style: TextStyle(fontSize: 15.5, height: 1.45),
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: () {
                     Navigator.of(context).pop();
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const SettingsScreen(
+                        builder: (_) => SettingsScreen(
                           section: SettingsSection.imprimantes,
                         ),
                       ),
                     );
                   },
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text('Rechercher une imprimante'),
+                  icon: Icon(Icons.print_outlined),
+                  label: Text('Rechercher une imprimante'),
                 ),
               ],
             ),
-          _ => const Text(
+          _ => Text(
               'Une commande de test va arriver avec le son '
               'd\'alerte. Acceptez-la, marquez-la prête, '
               'remettez-la au livreur : c\'est tout le flux.',
@@ -553,12 +553,12 @@ class _OnboardingWizardState extends ConsumerState<_OnboardingWizard> {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Passer'),
+          child: Text('Passer'),
         ),
         if (_step > 0)
           TextButton(
             onPressed: () => setState(() => _step--),
-            child: const Text('Retour'),
+            child: Text('Retour'),
           ),
         FilledButton(
           onPressed: () async {

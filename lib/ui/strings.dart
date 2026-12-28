@@ -5,7 +5,7 @@
 /// widget is the whole recipe for extending coverage. Arabic uses
 /// RTL automatically via the app locale.
 class AppStrings {
-  const AppStrings(this.language);
+  AppStrings(this.language);
 
   final String language;
 

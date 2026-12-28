@@ -12,7 +12,7 @@ import 'provider_badge.dart';
     case OrderStatus.nouvelle:
       final waited = order.elapsed.inMinutes;
       if (waited >= 5) return ('• $waited min', DirectoColors.red);
-      if (waited >= 3) return ('• $waited min', const Color(0xFFB45309));
+      if (waited >= 3) return ('• $waited min', Color(0xFFB45309));
       if (waited <= 0) return ("• à l'instant", DirectoColors.secondary);
       return ('• $waited min', DirectoColors.secondary);
     case OrderStatus.preparation:
@@ -45,7 +45,7 @@ import 'provider_badge.dart';
 /// chip) · items · courier + ETA · total · status pill.
 /// No card, just a divider — whitespace does the work.
 class OrderRow extends StatelessWidget {
-  const OrderRow({
+  OrderRow({
     super.key,
     required this.order,
     required this.onTap,
@@ -62,12 +62,12 @@ class OrderRow extends StatelessWidget {
         order.items.map((item) => '${item.quantity}× ${item.name}').join(', ');
 
     return Material(
-      color: Colors.white,
+      color: DirectoColors.card,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          decoration: const BoxDecoration(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(color: DirectoColors.border),
             ),
@@ -87,9 +87,9 @@ class OrderRow extends StatelessWidget {
                           isNew ? DirectoColors.terracotta : Colors.transparent,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  SizedBox(width: 12),
                   ProviderBadge(provider: order.provider),
-                  const SizedBox(width: 12),
+                  SizedBox(width: 12),
                   SizedBox(
                     width: narrow ? 66 : 92,
                     child: Column(
@@ -107,7 +107,7 @@ class OrderRow extends StatelessWidget {
                         ),
                         Text(
                           formatTime(order.receivedAt),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: DirectoColors.faint,
@@ -141,16 +141,16 @@ class OrderRow extends StatelessWidget {
                           order.customerName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w600,
                             color: DirectoColors.ink,
                           ),
                         ),
                         if (order.isScheduled) ...<Widget>[
-                          const SizedBox(height: 5),
+                          SizedBox(height: 5),
                           Container(
-                            padding: const EdgeInsets.symmetric(
+                            padding: EdgeInsets.symmetric(
                                 horizontal: 9, vertical: 3),
                             decoration: BoxDecoration(
                               color: DirectoColors.warnBg,
@@ -158,7 +158,7 @@ class OrderRow extends StatelessWidget {
                             ),
                             child: Text(
                               'Programmée ${formatTime(order.scheduledFor!)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 color: DirectoColors.warnText,
@@ -166,12 +166,12 @@ class OrderRow extends StatelessWidget {
                             ),
                           ),
                         ] else if (order.brandLabel.isNotEmpty) ...<Widget>[
-                          const SizedBox(height: 3),
+                          SizedBox(height: 3),
                           Text(
                             order.brandLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                               color: DirectoColors.faint,
@@ -181,7 +181,7 @@ class OrderRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  SizedBox(width: 16),
                   if (!narrow)
                     Expanded(
                       flex: 3,
@@ -189,7 +189,7 @@ class OrderRow extends StatelessWidget {
                         summary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                           color: DirectoColors.ink,
@@ -198,19 +198,19 @@ class OrderRow extends StatelessWidget {
                       ),
                     ),
                   if (constraints.maxWidth >= 900) ...<Widget>[
-                    const SizedBox(width: 16),
+                    SizedBox(width: 16),
                     SizedBox(
                       width: 138,
                       child: _CourierCell(order: order),
                     ),
                   ],
-                  const SizedBox(width: 16),
+                  SizedBox(width: 16),
                   SizedBox(
                     width: narrow ? 70 : 92,
                     child: Text(
                       formatCents(order.totalCents),
                       textAlign: TextAlign.right,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
                         color: DirectoColors.ink,
@@ -234,7 +234,7 @@ class OrderRow extends StatelessWidget {
 /// 5–10, red <5 or courier already late on a ready order.
 /// Empty until the platform assigns a rider.
 class _CourierCell extends StatelessWidget {
-  const _CourierCell({required this.order});
+  _CourierCell({required this.order});
 
   final KitchenOrder order;
 
@@ -242,7 +242,7 @@ class _CourierCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = order.courierName?.trim();
     if (name == null || name.isEmpty) {
-      return const Text(
+      return Text(
         '—',
         style: TextStyle(
           fontSize: 14.5,
@@ -255,12 +255,12 @@ class _CourierCell extends StatelessWidget {
     final color = order.courierLate || (eta != null && eta < 5)
         ? DirectoColors.red
         : eta != null && eta <= 10
-            ? const Color(0xFFB45309)
+            ? Color(0xFFB45309)
             : DirectoColors.statusPreteText;
     return Row(
       children: <Widget>[
         Icon(Icons.delivery_dining, size: 21, color: color),
-        const SizedBox(width: 7),
+        SizedBox(width: 7),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -270,7 +270,7 @@ class _CourierCell extends StatelessWidget {
                 name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
                   color: DirectoColors.ink,

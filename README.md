@@ -1,16 +1,76 @@
 # Directo — tablet app
 
 Android tablet app for Directo: Uber Eats + Deliveroo orders in one feed,
-designed for kitchen staff during a Friday rush. RusHour-simple plain-white
-UI: minimal top bar (PAUSE brand modal + avatar menu), bottom nav
-(Commandes / Produits / Historique), one clean row per order, right-side
-order drawer, multi-brand pause, printer autoscan (Wi-Fi + Bluetooth).
+designed for kitchen staff during a Friday rush. Premium kitchen-tablet UI (2.0.0 redesign): header with Mono logo,
+location selector, honest connection/printer/availability status and
+Pause; bottom nav (Commandes / Produits / Historique); kitchen cards or
+compact list; incoming-order takeover; right-side order drawer;
+multi-brand pause; printer autoscan (Wi-Fi + Bluetooth); light/dark.
 French UI. Demo mode on by default; go live = demo off + Firebase
 email/password login (real auth only, no manual token).
 
 Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
+
+- **2.0.0** — Complete UI/UX redesign (Youssef brief 2026-12-28)
+  + Directo Mono logo pack integration. Central design system
+  (lib/core/theme.dart): ember #F4511E (Mono pack), ink #18181B,
+  secondary #71717A, bg #F7F8FA, semantic blue/amber/green/red,
+  Inter tabular, 8px spacing, radius 10-16, 48px+ touch,
+  light + dark (Réglages > Apparence: Clair/Sombre/Auto).
+  Shell header: Mono logo (light/dark variant), location
+  selector, honest connection health (never green when unknown),
+  printer + availability pills, Pause. Commandes: stage tabs
+  Nouvelles/En préparation/Prêtes/Terminées/Annulées with counts,
+  persisted kitchen-card / compact-list layouts, overdue-first
+  sorting, 26px order numbers, courier name/ETA or natural
+  French courier status (no raw SCHEDULED), allergy modifiers
+  red, highlighted client note, one 54px primary action.
+  Incoming takeover: queue-safe one-at-a-time, prep chips
+  5/10/15/20/30 (no silent fixed 15), refuse confirmation,
+  Voir plus tard, auto-accept suppresses takeover; single-close
+  guard fixes double-pop blanking the tablet after accept.
+  Detail drawer: big number hierarchy, highlighted client
+  instructions, fixed bottom actions, print/call. Produits:
+  category rail, responsive grid, search, brand/platform/
+  availability filters, per-provider sync pills, bulk
+  activate/deactivate, disable scope sheet (all/Uber/Deliveroo;
+  30min/1h not faked, backend pending), sync only shown after
+  backend confirmation. Historique: quick ranges
+  Aujourd'hui/Hier/7j/30j/Tout + status/platform/brand/search.
+  Récap dashboard from real orders only: CA vs hier, net estimé
+  (indicative Uber 30% / Deliveroo 25% commissions, labelled
+  estimé), commandes terminées, panier moyen, remboursements,
+  annulations, hourly bars, per-platform/per-brand, best
+  sellers, WhatsApp share preserved, -0,00 EUR fixed.
+  Récap is owner-PIN protected in live mode (4-6 digits,
+  salted SHA-256 hash only, keypad gate, lock on leaving the
+  tab + 2-minute timeout, 5-fail 30s lockout, set/change/remove
+  in Réglages > Utilisateurs et permissions with current-PIN
+  check; demo bypasses with a visible note; first live open
+  forces PIN creation). Remboursements: totals, % CA, source badges (Deliveroo temps
+  réel / Uber rapport), contestation. Réglages: native sidebar
+  (Mon établissement, Marques, Plateformes, Horaires,
+  Imprimantes, Sons, Gestion des commandes, Apparence,
+  Utilisateurs, Aide), no developer info on customer surface
+  (server URL/accountId behind 5 taps on version), déconnexion
+  confirmée. Login: Mono logo, password visibility + recovery
+  (Firebase reset e-mail), de-technicalized errors, demo
+  secondary. Receipt: client instructions before items,
+  monochrome thermal hierarchy preserved, explicit print only.
+  App icon: Mono ember icon (mipmap + adaptive, ember
+  background, white mark). Auth/backend contracts, printer,
+  multi-tenancy, demo/live unchanged; no production config
+  changed; no fake success states. 63/63 tests (incl. redesign
+  fixtures 0/1/15/30 orders, long names, modifiers/allergy,
+  dark card, overdue, courier-status leak), analyze info-only.
+  Screenshots before/after 1280x800 web render of same Flutter
+  code (not device): your_files/directo-screenshots/
+  redesign-v2/{before,after}. Binaries skipped in git push
+  (GitHub App limit): APK, PNG screenshots/icons, Inter TTF;
+  SVG logo assets are text and included. Backend gaps:
+  docs/BACKEND_GAPS.md.
 
 - **1.5.1** — Produits wired to Astra TABLET_MENU contract
   (DirectoBack codex/render-tablet-sandbox docs/TABLET_MENU.md):

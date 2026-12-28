@@ -57,6 +57,9 @@ class AppSettings {
     this.supplierName = '',
     this.supplierCutoff = '16:00',
     this.rememberedEmail = '',
+    this.themeMode = 'system',
+    this.ordersLayout = 'cards',
+    this.activeLocation = '',
   });
 
   /// DirectoBack base URL. Default = Render sandbox (no /api),
@@ -124,6 +127,9 @@ class AppSettings {
   /// Last login e-mail (prefill only; password/session stay in
   /// Firebase Auth persistence, never stored by the app).
   final String rememberedEmail;
+  final String themeMode; // system|light|dark
+  final String ordersLayout; // cards|list
+  final String activeLocation;
 
   int toneForBrand(String brandName) => brandTones[brandName] ?? 1;
 
@@ -177,6 +183,9 @@ class AppSettings {
     String? supplierName,
     String? supplierCutoff,
     String? rememberedEmail,
+    String? themeMode,
+    String? ordersLayout,
+    String? activeLocation,
   }) {
     return AppSettings(
       baseUrl: baseUrl ?? this.baseUrl,
@@ -203,12 +212,15 @@ class AppSettings {
       supplierName: supplierName ?? this.supplierName,
       supplierCutoff: supplierCutoff ?? this.supplierCutoff,
       rememberedEmail: rememberedEmail ?? this.rememberedEmail,
+      themeMode: themeMode ?? this.themeMode,
+      ordersLayout: ordersLayout ?? this.ordersLayout,
+      activeLocation: activeLocation ?? this.activeLocation,
     );
   }
 }
 
 class SettingsNotifier extends StateNotifier<AppSettings> {
-  SettingsNotifier(this._ref) : super(const AppSettings()) {
+  SettingsNotifier(this._ref) : super(AppSettings()) {
     _load();
   }
 
@@ -268,6 +280,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         supplierCutoff:
             prefs.getString('${_prefix}supplierCutoff') ?? state.supplierCutoff,
         rememberedEmail: prefs.getString('${_prefix}rememberedEmail') ?? '',
+        themeMode: prefs.getString('${_prefix}themeMode') ?? 'system',
+        ordersLayout: prefs.getString('${_prefix}ordersLayout') ?? 'cards',
+        activeLocation: prefs.getString('${_prefix}activeLocation') ?? '',
       );
     } catch (_) {
       // No persistence available: defaults (demo mode) still work.
@@ -308,6 +323,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         prefs.setString('${_prefix}supplierName', s.supplierName),
         prefs.setString('${_prefix}supplierCutoff', s.supplierCutoff),
         prefs.setString('${_prefix}rememberedEmail', s.rememberedEmail),
+        prefs.setString('${_prefix}themeMode', s.themeMode),
+        prefs.setString('${_prefix}ordersLayout', s.ordersLayout),
+        prefs.setString('${_prefix}activeLocation', s.activeLocation),
       ]);
     } catch (_) {
       // Persistence is best-effort; in-memory state already applied.
@@ -382,10 +400,13 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     }
   }
 
+  void setThemeMode(String v)=>_update(state.copyWith(themeMode:v));
+  void setOrdersLayout(String v)=>_update(state.copyWith(ordersLayout:v));
+  void setActiveLocation(String v)=>_update(state.copyWith(activeLocation:v));
   void setRushMode(bool value) => _update(state.copyWith(rushMode: value));
 
   static Map<String, int> _decodeTones(String? raw) {
-    if (raw == null || raw.isEmpty) return const {};
+    if (raw == null || raw.isEmpty) return {};
     final result = <String, int>{};
     for (final part in raw.split(';')) {
       final eq = part.lastIndexOf('=');
@@ -678,7 +699,7 @@ class _PendingAction {
 }
 
 class OrdersNotifier extends StateNotifier<OrdersState> {
-  OrdersNotifier(this._ref) : super(const OrdersState()) {
+  OrdersNotifier(this._ref) : super(OrdersState()) {
     final settings = _ref.read(settingsProvider);
     _demoMode = settings.demoMode;
     if (_demoMode) {
@@ -689,7 +710,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     }
 
     _watchdog = Timer.periodic(
-      const Duration(seconds: 30),
+      Duration(seconds: 30),
       (_) => _watchdogTick(),
     );
 
@@ -704,7 +725,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       if (_demoMode) {
         _startDemo();
       } else {
-        state = const OrdersState(demoMode: false);
+        state = OrdersState(demoMode: false);
         if (uid != null) _startPolling();
       }
     });
@@ -768,7 +789,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     if (demo) {
       _startDemo();
     } else {
-      state = const OrdersState(demoMode: false);
+      state = OrdersState(demoMode: false);
       _startPolling();
     }
   }
@@ -1225,7 +1246,7 @@ class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
       });
       ref.listen<List<Brand>>(brandsProvider, (previous, next) {
         if (!mounted || ref.read(settingsProvider).demoMode) return;
-        final before = (previous ?? const []).map((b) => b.id).join(',');
+        final before = (previous ?? []).map((b) => b.id).join(',');
         final after = next.map((b) => b.id).join(',');
         if (before != after) unawaited(refreshFromBackend());
       });
@@ -1239,7 +1260,7 @@ class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
   final Future<void> Function(MenuItem)? _remoteToggle;
   bool _refreshing = false;
 
-  List<MenuItem> itemsFor(String brandId) => state[brandId] ?? const [];
+  List<MenuItem> itemsFor(String brandId) => state[brandId] ?? [];
 
   /// Live: GET menu per brand (TABLET_MENU.md). Demo seed is
   /// cleared first so live never shows fake catalogs.
@@ -1271,7 +1292,7 @@ class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
   /// Flip disponible/épuisé, scope all. Optimistic, then PATCH
   /// (success checked even on 200) and re-read menu; 409 also
   /// re-reads instead of trusting local state. Rollback on fail.
-  Future<String?> toggle(String brandId, String itemId) async {
+  Future<String?> toggle(String brandId, String itemId, {String scope = 'all'}) async {
     MenuItem? changed;
     final next = [
       for (final item in itemsFor(brandId))
@@ -1291,7 +1312,7 @@ class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
       } else if (ref != null) {
         await ref
             .read(apiClientProvider)
-            .setMenuAvailability(item.id, item.available, scope: 'all');
+            .setMenuAvailability(item.id, item.available, scope: scope);
         await refreshFromBackend();
       }
       return null;
@@ -1314,6 +1335,16 @@ class MenuNotifier extends StateNotifier<Map<String, List<MenuItem>>> {
           ? 'Échec de la mise à jour du produit : ${e.message}'
           : 'Échec de la mise à jour du produit. Réessayez.';
     }
+  }
+  Future<String?> bulkSetAvailable(String brandId, List<String> ids, bool available) async {
+    String? firstError;
+    for (final id in ids) {
+      MenuItem? item;
+      for (final i in itemsFor(brandId)) if (i.id == id) item = i;
+      if (item == null || item.available == available) continue;
+      firstError ??= await toggle(brandId, id);
+    }
+    return firstError;
   }
 }
 
@@ -1663,7 +1694,7 @@ class RefundsState {
 }
 
 class RefundsNotifier extends StateNotifier<RefundsState> {
-  RefundsNotifier(this._ref) : super(const RefundsState()) {
+  RefundsNotifier(this._ref) : super(RefundsState()) {
     final demo = _ref.read(settingsProvider).demoMode;
     if (demo) {
       state = RefundsState(
@@ -1671,7 +1702,7 @@ class RefundsNotifier extends StateNotifier<RefundsState> {
       );
       // A fresh refund lands during service: badge on Historique
       // nav + notification (AppShell listens for unread increases).
-      _demoTimer = Timer(const Duration(seconds: 75), addDemoRefund);
+      _demoTimer = Timer(Duration(seconds: 75), addDemoRefund);
     } else {
       refresh();
     }

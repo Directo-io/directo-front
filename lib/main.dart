@@ -28,24 +28,25 @@ Future<void> main() async {
 
   await initializeDateFormatting('fr_FR');
 
-  runApp(const ProviderScope(child: DirectoApp()));
+  runApp(ProviderScope(child: DirectoApp()));
 }
 
 class DirectoApp extends ConsumerWidget {
-  const DirectoApp({super.key});
+  DirectoApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final language = ref.watch(
-      settingsProvider.select((s) => s.language),
-    );
+    final language = ref.watch(settingsProvider.select((s) => s.language));
+    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
     return MaterialApp(
       title: 'Directo',
       debugShowCheckedModeBanner: false,
       theme: DirectoTheme.light,
+      darkTheme: DirectoTheme.dark,
+      themeMode: switch (themeMode) { 'dark' => ThemeMode.dark, 'light' => ThemeMode.light, _ => ThemeMode.system },
       locale: language == 'ar'
-          ? const Locale('ar', 'EG')
-          : const Locale('fr', 'FR'),
+          ? Locale('ar', 'EG')
+          : Locale('fr', 'FR'),
       supportedLocales: const <Locale>[
         Locale('fr', 'FR'),
         Locale('ar', 'EG'),
@@ -56,6 +57,7 @@ class DirectoApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       builder: (context, child) {
+        DirectoColors.dark = Theme.of(context).brightness == Brightness.dark;
         // Large-text accessibility: honour system scaling up to
         // 1.3x (kitchen readability) without breaking tablet layout.
         final scaler = MediaQuery.textScalerOf(context);
@@ -65,10 +67,10 @@ class DirectoApp extends ConsumerWidget {
         );
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: clamped),
-          child: child ?? const SizedBox.shrink(),
+          child: child ?? SizedBox.shrink(),
         );
       },
-      home: const AuthGate(),
+      home: AuthGate(),
     );
   }
 }
@@ -76,21 +78,20 @@ class DirectoApp extends ConsumerWidget {
 /// Live mode requires a signed-in Firebase user; demo mode
 /// bypasses auth entirely. No manual token path exists.
 class AuthGate extends ConsumerWidget {
-  const AuthGate({super.key});
+  AuthGate({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final demoMode =
-        ref.watch(settingsProvider.select((s) => s.demoMode));
-    if (demoMode) return const AppShell();
+    final demoMode = ref.watch(settingsProvider.select((s) => s.demoMode));
+    if (demoMode) return AppShell();
     final authState = ref.watch(authStateProvider);
     return authState.when(
-      data: (user) => user == null ? const LoginScreen() : const AppShell(),
-      loading: () => const Scaffold(
-        backgroundColor: Colors.white,
+      data: (user) => user == null ? LoginScreen() : AppShell(),
+      loading: () => Scaffold(
+        backgroundColor: DirectoColors.bg,
         body: Center(child: CircularProgressIndicator()),
       ),
-      error: (_, __) => const LoginScreen(),
+      error: (_, __) => LoginScreen(),
     );
   }
 }

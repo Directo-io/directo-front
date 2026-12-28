@@ -77,7 +77,7 @@ Future<void> _showReceiptPreview(
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Aperçu du ticket'),
+      title: Text('Aperçu du ticket'),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -85,23 +85,23 @@ Future<void> _showReceiptPreview(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Text(
+              Text(
                 'Aucune imprimante sélectionnée. Dans Réglages → '
                 'Imprimante, touchez Rechercher pour trouver votre '
                 'imprimante Wi-Fi ou Bluetooth.',
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: 16),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: DirectoColors.panel,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
                   receipt,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 13,
                     height: 1.35,
@@ -115,7 +115,7 @@ Future<void> _showReceiptPreview(
       actions: <Widget>[
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Fermer'),
+          child: Text('Fermer'),
         ),
       ],
     ),

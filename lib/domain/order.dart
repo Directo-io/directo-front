@@ -266,7 +266,8 @@ class KitchenOrder {
       'arrived' => 'Livreur arrivé',
       'picked_up' || 'collected' => 'Récupérée par le livreur',
       'delivered' => 'Livrée',
-      _ => 'Livreur : $raw',
+      'scheduled' || 'pending' || 'searching' => 'Recherche d\'un livreur',
+      _ => 'Livreur en cours d\'assignation',
     };
   }
 
@@ -353,7 +354,7 @@ class KitchenOrder {
   /// from 15 minutes before its fire time.
   bool get scheduledQuiet =>
       isScheduled &&
-      scheduledFor!.isAfter(DateTime.now().add(const Duration(minutes: 15)));
+      scheduledFor!.isAfter(DateTime.now().add(Duration(minutes: 15)));
 
   bool get alertDue => !status.isDone && !scheduledQuiet && !isStale;
 
@@ -361,7 +362,7 @@ class KitchenOrder {
   /// from En cours so retard 600+ min never pollutes service.
   bool get isStale =>
       !status.isDone &&
-      DateTime.now().difference(receivedAt) > const Duration(hours: 6);
+      DateTime.now().difference(receivedAt) > Duration(hours: 6);
 
   /// Ready >10 min without pickup = courier late.
   bool get courierLate =>
@@ -614,8 +615,8 @@ List<Brand> deriveBrandsFromOrders(List<KitchenOrder> orders) {
 }
 
 /// Demo location: one kitchen, four brands (structure supports many).
-const List<KitchenLocation> demoLocations = <KitchenLocation>[
-  KitchenLocation(
+List<KitchenLocation> demoLocations = <KitchenLocation>[
+  const KitchenLocation(
     id: 'loc-lyon-7e',
     name: 'Lyon 7e — cuisine centrale',
     address: 'Lyon 7e',
@@ -631,7 +632,7 @@ BrandStore _demoStore(String brandId, Provider provider) => BrandStore(
 /// Generic demo brands (not a real operator's storefronts), each
 /// with an Uber + Deliveroo store and its own alert tone.
 final List<Brand> demoBrands = <Brand>[
-  for (final (id, name, tone) in const [
+  for (final (id, name, tone) in [
     ('tacos-co', 'Tacos & Co — Lyon 7e', 1),
     ('pizza-napoli', 'Pizza Napoli — Lyon 7e', 2),
     ('thai-street', 'Thai Street — Lyon 7e', 0),

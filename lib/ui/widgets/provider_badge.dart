@@ -9,7 +9,7 @@ import '../../domain/order.dart';
 /// use is nominative: aggregator identification of order
 /// source only, no endorsement implied.
 class ProviderBadge extends StatelessWidget {
-  const ProviderBadge({
+  ProviderBadge({
     super.key,
     required this.provider,
     this.dimmed = false,
@@ -53,7 +53,7 @@ class ProviderBadge extends StatelessWidget {
 /// Status pill. "Prête" is solid green with a check (RusHour
 /// pattern) so ready orders pop from across the kitchen.
 class StatusPill extends StatelessWidget {
-  const StatusPill({super.key, required this.status});
+  StatusPill({super.key, required this.status});
 
   final OrderStatus status;
 
@@ -71,7 +71,7 @@ class StatusPill extends StatelessWidget {
           null,
         ),
       OrderStatus.prete => (
-          const Color(0xFF1F9D55),
+          Color(0xFF1F9D55),
           Colors.white,
           Icons.check,
         ),
@@ -87,7 +87,7 @@ class StatusPill extends StatelessWidget {
         ),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
@@ -97,7 +97,7 @@ class StatusPill extends StatelessWidget {
         children: <Widget>[
           if (icon != null) ...<Widget>[
             Icon(icon, size: 15, color: fg),
-            const SizedBox(width: 4),
+            SizedBox(width: 4),
           ],
           Text(
             status.label,
@@ -124,7 +124,7 @@ Color brandDotColor(String key) {
 /// Staff must know WHICH storefront an order belongs to at a
 /// glance — multi-brand kitchens cook different menus per brand.
 class BrandChip extends StatelessWidget {
-  const BrandChip({super.key, required this.label, this.brandId});
+  BrandChip({super.key, required this.label, this.brandId});
 
   /// Short brand name (already stripped of location suffix).
   final String label;
@@ -143,10 +143,10 @@ class BrandChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (label.trim().isEmpty) return const SizedBox.shrink();
+    if (label.trim().isEmpty) return SizedBox.shrink();
     return Container(
-      constraints: const BoxConstraints(maxWidth: 128),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      constraints: BoxConstraints(maxWidth: 128),
+      padding: EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: DirectoColors.panel,
         borderRadius: BorderRadius.circular(999),
@@ -160,13 +160,13 @@ class BrandChip extends StatelessWidget {
             height: 8,
             decoration: BoxDecoration(shape: BoxShape.circle, color: _dot),
           ),
-          const SizedBox(width: 6),
+          SizedBox(width: 6),
           Flexible(
             child: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: DirectoColors.ink,

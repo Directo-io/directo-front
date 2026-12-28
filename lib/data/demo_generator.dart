@@ -203,7 +203,7 @@ class DemoOrderGenerator {
         receivedAt: receivedAt,
         promisedAt: status == OrderStatus.nouvelle
             ? null
-            : receivedAt.add(const Duration(minutes: 15)),
+            : receivedAt.add(Duration(minutes: 15)),
         prepMinutes: 15,
         note: i == 0
             ? 'ALLERGIE ARACHIDE — aucun contact, merci !'
@@ -220,7 +220,7 @@ class DemoOrderGenerator {
         readyAt: status == OrderStatus.prete
             ? now.subtract(Duration(minutes: i == 6 ? 13 : 4))
             : null,
-        scheduledFor: i == 2 ? now.add(const Duration(minutes: 25)) : null,
+        scheduledFor: i == 2 ? now.add(Duration(minutes: 25)) : null,
         prepStage:
             provider == Provider.deliveroo && status == OrderStatus.preparation
                 ? PrepStage.enPreparation
@@ -272,7 +272,7 @@ class DemoOrderGenerator {
           'pizza-napoli',
           'Article manquant',
           390,
-          const Duration(minutes: 38),
+          Duration(minutes: 38),
           RefundStatus.nouveau,
           unread: true),
       make(
@@ -283,7 +283,7 @@ class DemoOrderGenerator {
           'thai-street',
           'Article endommagé',
           690,
-          const Duration(hours: 1, minutes: 12),
+          Duration(hours: 1, minutes: 12),
           RefundStatus.nouveau,
           unread: true),
       make(
@@ -294,7 +294,7 @@ class DemoOrderGenerator {
           'burger-house',
           'Commande incomplète',
           450,
-          const Duration(hours: 2, minutes: 5),
+          Duration(hours: 2, minutes: 5),
           RefundStatus.enCours),
       make(
           4,
@@ -304,7 +304,7 @@ class DemoOrderGenerator {
           'tacos-co',
           'Qualité insuffisante',
           590,
-          const Duration(hours: 3, minutes: 20),
+          Duration(hours: 3, minutes: 20),
           RefundStatus.conteste),
       make(
           5,
@@ -314,7 +314,7 @@ class DemoOrderGenerator {
           'pizza-napoli',
           'Article incorrect',
           550,
-          const Duration(hours: 4, minutes: 2),
+          Duration(hours: 4, minutes: 2),
           RefundStatus.cloture),
       make(
           6,
@@ -324,7 +324,7 @@ class DemoOrderGenerator {
           'pizza-napoli',
           'Article manquant',
           1390,
-          const Duration(days: 1, hours: 2),
+          Duration(days: 1, hours: 2),
           RefundStatus.cloture),
       make(
           7,
@@ -334,7 +334,7 @@ class DemoOrderGenerator {
           'thai-street',
           'Livraison très en retard',
           450,
-          const Duration(days: 1, hours: 5),
+          Duration(days: 1, hours: 5),
           RefundStatus.enCours),
       make(
           8,
@@ -344,7 +344,7 @@ class DemoOrderGenerator {
           'burger-house',
           'Article endommagé',
           390,
-          const Duration(days: 2, hours: 3),
+          Duration(days: 2, hours: 3),
           RefundStatus.cloture),
     ];
   }

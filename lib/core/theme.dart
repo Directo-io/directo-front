@@ -1,165 +1,130 @@
 import 'package:flutter/material.dart';
 
-/// Plain-white design tokens (confirmed v2, warm cream superseded).
+/// Directo design system v2 (2026-12-28 redesign).
+/// 8px spacing, 10-16 radius, semantic status, Inter.
+/// Colors resolve through [DirectoColors.dark] so legacy call
+/// sites follow light/dark; new code may use colorScheme too.
 abstract final class DirectoColors {
-  static const Color bg = Color(0xFFFFFFFF);
-  static const Color panel = Color(0xFFF5F5F6);
-  static const Color card = Color(0xFFFFFFFF);
-  static const Color border = Color(0xFFE8E8EA);
-  static const Color ink = Color(0xFF1C1C1E);
-  static const Color secondary = Color(0xFF6E6E73);
-  static const Color faint = Color(0xFFA1A1A6);
-
-  static const Color terracotta = Color(0xFFFF5027);
-  static const Color terracottaSoftBorder = Color(0xFFFFC4B2);
-  static const Color green = Color(0xFF1B6B4A);
-  static const Color red = Color(0xFFB42318);
-
-  static const Color warnBg = Color(0xFFFFF3D6);
-  static const Color warnBorder = Color(0xFFF2C94C);
-  static const Color warnText = Color(0xFF7A5200);
-
+  static bool dark = false;
+  static Color get bg => dark ? const Color(0xFF0F1013) : const Color(0xFFF7F8FA);
+  static Color get panel => dark ? const Color(0xFF1B1D22) : const Color(0xFFEFF1F4);
+  static Color get card => dark ? const Color(0xFF17191E) : Colors.white;
+  static Color get border => dark ? const Color(0xFF2A2D34) : const Color(0xFFE4E6EB);
+  static Color get ink => dark ? const Color(0xFFF4F4F5) : const Color(0xFF18181B);
+  static Color get secondary => dark ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
+  static Color get faint => dark ? const Color(0xFF71717A) : const Color(0xFFA1A1AA);
+  static const Color terracotta = Color(0xFFF4511E); // Mono pack ember
+  static const Color orange = terracotta;
+  static Color get terracottaSoftBorder => dark ? const Color(0xFF7A2E1B) : const Color(0xFFFFC4B2);
+  static const Color green = Color(0xFF15803D);
+  static const Color red = Color(0xFFDC2626);
+  static const Color blue = Color(0xFF2563EB);
+  static const Color amber = Color(0xFFD97706);
+  static Color get warnBg => dark ? const Color(0xFF3A2A08) : const Color(0xFFFFF7E0);
+  static Color get warnBorder => dark ? const Color(0xFF8A6508) : const Color(0xFFF2C94C);
+  static Color get warnText => dark ? const Color(0xFFFCD34D) : const Color(0xFF7A5200);
   static const Color uberBg = Color(0xFF000000);
-  static const Color uberText = Color(0xFFFFFFFF);
+  static const Color uberText = Colors.white;
   static const Color deliverooBg = Color(0xFF00CCBC);
   static const Color deliverooText = Color(0xFF00332E);
-
-  static const Color statusNouvelleBg = Color(0xFFFDEEE8);
-  static const Color statusNouvelleText = Color(0xFFC23E1F);
-  static const Color statusPreparationBg = Color(0xFFFEF0D7);
-  static const Color statusPreparationText = Color(0xFF92400E);
-  static const Color statusPreteBg = Color(0xFFE2F3E9);
-  static const Color statusPreteText = Color(0xFF14663F);
-  static const Color statusTermineeBg = Color(0xFFF1F1F3);
-  static const Color statusTermineeText = Color(0xFF6E6E73);
-
-  static const Color etaGrayBg = Color(0xFFF1F1F3);
-  static const Color etaGrayText = Color(0xFF6E6E73);
-  static const Color etaGreenBg = Color(0xFFE2F3E9);
-  static const Color etaGreenText = Color(0xFF14663F);
-  static const Color etaAmberBg = Color(0xFFFEF0D7);
-  static const Color etaAmberText = Color(0xFF92400E);
-  static const Color etaRedBg = Color(0xFFFDE3DE);
-  static const Color etaRedText = Color(0xFFB42318);
-
-  static const Color shadow = Color(0x14000000);
+  static Color get statusNouvelleBg => dark ? const Color(0xFF172554) : const Color(0xFFDBEAFE);
+  static Color get statusNouvelleText => dark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8);
+  static Color get statusPreparationBg => dark ? const Color(0xFF3A2A08) : const Color(0xFFFEF3C7);
+  static Color get statusPreparationText => dark ? const Color(0xFFFCD34D) : const Color(0xFF92400E);
+  static Color get statusPreteBg => dark ? const Color(0xFF052E1B) : const Color(0xFFDCFCE7);
+  static Color get statusPreteText => dark ? const Color(0xFF86EFAC) : const Color(0xFF166534);
+  static Color get statusTermineeBg => panel;
+  static Color get statusTermineeText => secondary;
+  static Color get etaGrayBg => panel;
+  static Color get etaGrayText => secondary;
+  static Color get etaGreenBg => statusPreteBg;
+  static Color get etaGreenText => statusPreteText;
+  static Color get etaAmberBg => statusPreparationBg;
+  static Color get etaAmberText => statusPreparationText;
+  static Color get etaRedBg => dark ? const Color(0xFF450A0A) : const Color(0xFFFEE2E2);
+  static Color get etaRedText => dark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C);
+  static Color get shadow => dark ? const Color(0x66000000) : const Color(0x12000000);
 }
 
-/// Tabular figures for prices/times (Inter tnum).
-const List<FontFeature> tabularFigures = <FontFeature>[
-  FontFeature.tabularFigures(),
-];
+abstract final class DirectoSpacing {
+  static const double xs = 4, sm = 8, md = 16, lg = 24, xl = 32;
+  static const double radius = 14, radiusSmall = 10, touch = 48;
+}
+
+const List<FontFeature> tabularFigures = <FontFeature>[FontFeature.tabularFigures()];
 
 abstract final class DirectoTheme {
-  static ThemeData get light {
-    const scheme = ColorScheme.light(
-      primary: DirectoColors.terracotta,
-      onPrimary: Colors.white,
-      secondary: DirectoColors.green,
-      onSecondary: Colors.white,
-      surface: DirectoColors.card,
-      onSurface: DirectoColors.ink,
-      error: DirectoColors.red,
-      outline: DirectoColors.border,
+  static ThemeData get light => _build(false);
+  static ThemeData get dark => _build(true);
+  static ThemeData _build(bool isDark) {
+    // Explicit palette: MaterialApp builds both themes, so the
+    // DirectoColors.dark flag (set in main from resolved brightness)
+    // must not leak into ThemeData construction.
+    final inkC = isDark ? Color(0xFFF4F4F5) : Color(0xFF18181B);
+    final secC = isDark ? Color(0xFFA1A1AA) : Color(0xFF71717A);
+    final faintC = isDark ? Color(0xFF71717A) : Color(0xFFA1A1AA);
+    final bgC = isDark ? Color(0xFF0E0F12) : Color(0xFFF7F8FA);
+    final cardC = isDark ? Color(0xFF17191E) : Colors.white;
+    final borderC = isDark ? Color(0xFF2A2D34) : Color(0xFFE4E6EB);
+    final scheme = ColorScheme(
+      brightness: isDark ? Brightness.dark : Brightness.light,
+      primary: DirectoColors.terracotta, onPrimary: Colors.white,
+      secondary: DirectoColors.green, onSecondary: Colors.white,
+      error: DirectoColors.red, onError: Colors.white,
+      surface: isDark ? Color(0xFF17191E) : Colors.white, onSurface: isDark ? Color(0xFFF4F4F5) : Color(0xFF18181B),
+      outline: isDark ? Color(0xFF2A2D34) : Color(0xFFE4E6EB),
     );
+    TextStyle t(double s, FontWeight w, Color c, {double? ls, double? h}) =>
+        TextStyle(fontSize: s, fontWeight: w, color: c, letterSpacing: ls, height: h, fontFeatures: tabularFigures);
     return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      colorScheme: scheme,
-      scaffoldBackgroundColor: DirectoColors.bg,
-      canvasColor: DirectoColors.bg,
-      dividerColor: DirectoColors.border,
-      fontFamily: 'Inter',
-      fontFamilyFallback: const <String>[
-        'Roboto',
-        'SF Pro Text',
-        'Segoe UI',
-        'Helvetica Neue',
-        'Arial',
-        'sans-serif',
-      ],
-      textTheme: const TextTheme(
-        displaySmall: TextStyle(
-          fontSize: 34,
-          fontWeight: FontWeight.w800,
-          color: DirectoColors.ink,
-          letterSpacing: -0.5,
-        ),
-        headlineSmall: TextStyle(
-          fontSize: 26,
-          fontWeight: FontWeight.w800,
-          color: DirectoColors.ink,
-        ),
-        titleLarge: TextStyle(
-          fontSize: 21,
-          fontWeight: FontWeight.w800,
-          color: DirectoColors.ink,
-        ),
-        titleMedium: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
-          color: DirectoColors.ink,
-        ),
-        bodyLarge: TextStyle(fontSize: 16, color: DirectoColors.ink),
-        bodyMedium: TextStyle(fontSize: 14.5, color: DirectoColors.ink),
-        bodySmall: TextStyle(fontSize: 12.5, color: DirectoColors.secondary),
-        labelLarge: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          color: DirectoColors.ink,
-        ),
-        labelSmall: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.6,
-          color: DirectoColors.faint,
-        ),
+      useMaterial3: true, brightness: scheme.brightness, colorScheme: scheme,
+      scaffoldBackgroundColor: bgC, canvasColor: bgC,
+      dividerColor: borderC, fontFamily: 'Inter',
+      fontFamilyFallback: const ['Roboto', 'SF Pro Text', 'Segoe UI', 'sans-serif'],
+      textTheme: TextTheme(
+        displaySmall: t(34, FontWeight.w700, inkC, ls: -0.8),
+        headlineSmall: t(26, FontWeight.w700, inkC, ls: -0.5),
+        titleLarge: t(21, FontWeight.w700, inkC, ls: -0.3),
+        titleMedium: t(17, FontWeight.w600, inkC),
+        bodyLarge: t(16, FontWeight.w400, inkC, h: 1.4),
+        bodyMedium: t(14.5, FontWeight.w400, inkC, h: 1.4),
+        bodySmall: t(12.5, FontWeight.w500, secC),
+        labelLarge: t(15, FontWeight.w600, inkC),
+        labelSmall: t(11.5, FontWeight.w700, faintC, ls: 0.6),
       ),
+      cardTheme: CardThemeData(color: cardC, elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: borderC))),
+      filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 52),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600))),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 52), foregroundColor: inkC,
+        side: BorderSide(color: borderC),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)))),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.all(Colors.white),
-        trackColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? DirectoColors.green
-              : const Color(0xFFE3E3E6),
-        ),
-        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-      ),
+        trackColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? DirectoColors.green : borderC),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent)),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: DirectoColors.ink,
-        contentTextStyle: const TextStyle(
-          color: Colors.white,
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-        ),
+        backgroundColor: isDark ? const Color(0xFFF4F4F5) : const Color(0xFF18181B),
+        contentTextStyle: TextStyle(color: isDark ? Colors.black : Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
-      ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
       inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: DirectoColors.panel,
-        hintStyle: const TextStyle(color: DirectoColors.faint),
-        labelStyle: const TextStyle(
-          color: DirectoColors.secondary,
-          fontWeight: FontWeight.w600,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: DirectoColors.border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: DirectoColors.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(
-            color: DirectoColors.terracotta,
-            width: 1.6,
-          ),
-        ),
-      ),
+        filled: true, fillColor: cardC,
+        hintStyle: TextStyle(color: faintC),
+        labelStyle: TextStyle(color: secC, fontWeight: FontWeight.w500),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderC)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: borderC)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: DirectoColors.terracotta, width: 1.6))),
+      dialogTheme: DialogThemeData(backgroundColor: cardC,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+      popupMenuTheme: PopupMenuThemeData(color: cardC,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
     );
   }
 }
