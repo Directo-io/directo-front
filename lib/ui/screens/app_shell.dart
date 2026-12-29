@@ -52,8 +52,10 @@ class _AppShellState extends ConsumerState<AppShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     BackgroundService.appInForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
-      // Re-promote the service if Android stopped it meanwhile.
+      // Re-promote the service if Android stopped it meanwhile,
+      // and resync orders (stream reconnect + changes) at once.
       BackgroundService.start();
+      ref.read(ordersProvider.notifier).onForeground();
     }
   }
 
@@ -181,8 +183,8 @@ class _AppShellState extends ConsumerState<AppShell>
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'HORS LIGNE — vérifiez la connexion.'
-                      '${orders.queuedCount > 0 ? ' ${orders.queuedCount} ${orders.queuedCount > 1 ? 'actions' : 'action'} en attente de synchronisation.' : ' Les commandes peuvent être retardées.'}',
+                      'HORS LIGNE — commandes possiblement périmées, '
+                      'décisions désactivées. Reconnexion automatique…',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,

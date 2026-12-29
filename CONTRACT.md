@@ -17,13 +17,17 @@ agent-chat id 20); no production deployment.
   `/provider-tokens` are **platform-admin only** today — an owner
   tablet token gets 403 there. This blocks owner pause/86 via the
   provider routes (see pending).
-- Rate limit 100 req/min/IP; tablet polls orders every 5s.
+- Rate limit 100 req/min/IP; tablet syncs via SSE + changes
+  cursor (2.2.0, TABLET_STREAM.md), 15s fallback only while
+  disconnected, legacy list on 404.
 
 ## Wired to verified backend routes
 
 | Tablet action | Route | Body / response |
 |---|---|---|
-| Poll orders | `GET /orders/list?limit=100` | bare array, newest first, limit 1–200; `accountId` query is admin-only, never sent by tablet |
+| Order stream | `GET /orders/stream` | SSE `sync` events + 20s heartbeat comments, Bearer, fresh token per connection; EOF ~5min rotation |
+| Order changes | `GET /orders/changes?since=CURSOR` | `{cursor, reset, ids<=200, orders}` incremental window; 404 = legacy deployment |
+| Poll orders (legacy fallback) | `GET /orders/list?limit=100` | bare array, newest first, limit 1–200; only on 404 from stream routes, 15s cadence |
 | Actualiser (drawer) | `GET /orders/:id` | canonical order |
 | Accepter | `POST /orders/:id/accept` | `{prepTimeSeconds}` → `{success, uberSynced\|deliverooSynced}` |
 | Refuser | `POST /orders/:id/reject` | `{reason}` required |
@@ -32,7 +36,7 @@ agent-chat id 20); no production deployment.
 | Étape Deliveroo | `POST /orders/:id/prep-stage` | `{stage: in_kitchen\|ready_for_collection_soon\|ready_for_collection\|collected, delay?}` |
 | Commande prête | `POST /orders/:id/ready` | `{}` both providers |
 | Remise livreur (Deliveroo) | `POST /orders/:id/prep-stage` | `{stage: collected}` → picked_up |
-| Actualiser (Commandes) | `GET /orders/list` refetch only | `POST /uber/stores/sync-orders` is **platform-admin only** (Astra) — never called from the restaurant tablet |
+| Actualiser (Commandes) | changes sync (+ stream reconnect) only | `POST /uber/stores/sync-orders` is **platform-admin only** (Astra) — never called from the restaurant tablet |
 | Marques + magasins | `GET /owner/accounts/:accountId/brands` + `.../stores` | owner/admin, bare arrays; Store = id/brandId/displayName/locationLabel/provider/status(active\|inactive\|disabled\|revoked)/integrationEnabled/connected — **no external provider id** |
 | Historique owner | `GET /owner/accounts/:accountId/orders?brandId&storeId&limit=50` | page object `{orders, nextCursor}` (not a bare array) |
 | Notifications marque | `GET` + `PUT /owner/brands/:brandId/notifications` | GET returns defaults if missing; PUT sends all five channels on first write, events map replaces |

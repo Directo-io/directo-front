@@ -1,4 +1,12 @@
-# Backend gaps for Astra (tablet 2.1.0, 2026-12-28)
+# Backend gaps for Astra (tablet 2.2.0, 2026-12-29)
+
+Real-time sync client shipped against TABLET_STREAM.md
+(SSE + changes cursor). Remaining backend-side: deploy the
+stream routes to Render (sandbox was 503 on 2026-12-29
+evening; tablet falls back to legacy list on 404 and shows
+offline on 503), verify Firestore orders index ready, and
+run the TABLET_STREAM acceptance checks with two owner
+sessions on a real tablet (screen-off, duplicate alert).
 
 Tablet redesign is complete against existing contracts. These
 need DirectoBack work; tablet degrades honestly until then

@@ -14,6 +14,31 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **2.2.0** — Real-time order sync replacing 5s polling
+  (Astra TABLET_STREAM.md, DirectoBack
+  codex/render-tablet-sandbox). SSE `GET /orders/stream`
+  (Firebase Bearer, fresh token per connection, heartbeat
+  silence watchdog 60s, EOF rotation reconnect) signals
+  `GET /orders/changes?since=cursor` incremental window:
+  reset replaces, otherwise upsert/prune/reorder, unknown id
+  refetches without cursor, one request at a time coalesced.
+  Cursor + window + announced ids cached atomically per
+  user+account+server (SharedPreferences single key), cleared
+  on logout/account change/403; cached board shows honestly
+  stale until a fresh snapshot confirms online. 15s fallback
+  polling only while stream disconnected; jittered reconnect
+  backoff 1-30s; 429/503 honor Retry-After, preserve login,
+  offline banner + decisions disabled while stale; 401
+  force-refreshes token once then login; decisions never
+  auto-replayed (offline queue removed). 404 on stream/changes
+  (older deployment, e.g. Render not yet redeployed) falls
+  back to legacy `GET /orders/list` at 15s cadence until
+  upgrade. Duplicate sounds prevented across reconnect/reset
+  via persisted announced ids. Foreground service unchanged
+  (screen-off listening), sync on foreground return.
+  Tests 85/85 (12 new order_sync). Binaries skipped in git
+  push: APK, PNG screenshots/icons, Inter TTF.
+
 - **2.1.0** — Second UI/UX refinement pass (Youssef brief
   2026-12-28, light only, no dark mode). Commandes defaults
   to unified **En cours** (Nouvelles/Préparation/Prêtes/

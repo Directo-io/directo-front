@@ -19,9 +19,9 @@ import android.os.SystemClock
 /**
  * Keeps Directo listening for orders in background / screen off —
  * the anti-RusHour guarantee. The Flutter engine (and thus Dart
- * polling + demo arrivals) stays alive because this foreground
+ * SSE sync + demo arrivals) stays alive because this foreground
  * service holds the process; a partial wake lock keeps the CPU
- * awake for the 5s poll cadence while the tablet is plugged in
+ * awake for the SSE stream / 15s fallback while the tablet is plugged in
  * the kitchen. START_STICKY + onTaskRemoved alarm restart cover
  * swipe-away where Android allows it.
  */

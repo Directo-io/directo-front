@@ -103,7 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               });
           }),
           Padding(padding: EdgeInsets.all(16),
-            child: Text('Directo · Version 2.1.0', style: TextStyle(fontSize: 12.5, color: DirectoColors.faint))),
+            child: Text('Directo · Version 2.2.0', style: TextStyle(fontSize: 12.5, color: DirectoColors.faint))),
         ]))),
       VerticalDivider(width: 1, color: DirectoColors.border),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1482,7 +1482,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                       setState(() => _devUnlocked = true);
                       showSnack(context, 'Configuration interne déverrouillée.'); } },
                     child: Text(
-                    'Directo · Version 2.1.0'
+                    'Directo · Version 2.2.0'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: TextStyle(
                       fontSize: 13,

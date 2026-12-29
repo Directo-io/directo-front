@@ -1,11 +1,13 @@
 /// Riverpod wiring for the Directo tablet: settings (persisted),
-/// the order board (demo arrivals or backend polling), and the menu.
+/// the order board (demo arrivals or real-time backend sync),
+/// and the menu.
 ///
-/// Demo mode is the default so the tablet works out of the box.
-/// Switching demoMode off starts polling the real backend; switching
-/// it back on reseeds demo data. All order actions are optimistic:
-/// the board updates instantly, the API call follows, and failures
-/// are queued and retried after the next successful poll.
+/// Live sync (TABLET_STREAM.md): SSE GET /orders/stream signals,
+/// GET /orders/changes?since=cursor incremental window cached
+/// per user+account, 15s fallback polling only while the stream
+/// is disconnected, legacy GET /orders/list on 404 (old deploy).
+/// Decisions are never auto-replayed and are disabled while the
+/// board is stale/offline.
 library;
 
 import 'dart:async';
@@ -22,6 +24,7 @@ import 'background_service.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 import 'demo_generator.dart';
+import 'order_sync.dart';
 import 'printer_service.dart';
 
 export 'printer_service.dart' show PrinterKind, PrinterKindX;
@@ -504,6 +507,7 @@ final apiClientProvider = rp.Provider<DirectoApiClient>((ref) {
   return DirectoApiClient(
     baseUrl: baseUrl,
     tokenProvider: () => auth.idToken(),
+    tokenRefresher: () => auth.idToken(forceRefresh: true),
     onUnauthorized: auth.signOut,
   );
 });
@@ -582,6 +586,7 @@ class OrdersState {
     this.demoOffline = false,
     this.demoMode = true,
     this.queuedCount = 0,
+    this.transport = 'demo',
   });
 
   final List<KitchenOrder> orders;
@@ -589,7 +594,7 @@ class OrdersState {
   /// Backend reachable (live mode) / not simulating an outage (demo).
   final bool online;
 
-  /// Last successful poll, live mode only.
+  /// Last successful sync (fresh snapshot), live mode only.
   final DateTime? lastSync;
 
   /// Last error worth showing, French, or null.
@@ -605,8 +610,18 @@ class OrdersState {
   /// can still badge demo data.
   final bool demoMode;
 
-  /// Offline actions waiting to replay (live mode banner).
+  /// Legacy field, always 0: decisions are never auto-replayed.
   final int queuedCount;
+
+  /// demo|connecting|stream|fallback|legacy|offline.
+  /// 'stream' = SSE connected + fresh snapshot confirmed;
+  /// 'fallback' = stream down, 15s changes polling;
+  /// 'legacy' = old deployment without stream routes (404).
+  final String transport;
+
+  /// Board may be stale: decisions disabled in live mode.
+  bool get stale => !demoMode && !online;
+  bool get decisionsEnabled => demoMode || online;
 
   /// Orders under the active tab, newest first. Commandes has no
   /// brand filter: every marque stays visible, with the brand name
@@ -686,6 +701,7 @@ class OrdersState {
     bool? demoOffline,
     bool? demoMode,
     int? queuedCount,
+    String? transport,
   }) {
     return OrdersState(
       orders: orders ?? this.orders,
@@ -697,19 +713,9 @@ class OrdersState {
       demoOffline: demoOffline ?? this.demoOffline,
       demoMode: demoMode ?? this.demoMode,
       queuedCount: queuedCount ?? this.queuedCount,
+      transport: transport ?? this.transport,
     );
   }
-}
-
-/// One API action that failed (offline) and awaits retry.
-class _PendingAction {
-  _PendingAction(this.description, this.run);
-
-  final String description;
-  final Future<void> Function() run;
-
-  /// Flush failures so far. Re-queued once, then dropped.
-  int attempts = 0;
 }
 
 class OrdersNotifier extends StateNotifier<OrdersState> {
@@ -719,8 +725,9 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     if (_demoMode) {
       _startDemo();
     } else {
-      state = state.copyWith(demoMode: false);
-      _startPolling();
+      state = state.copyWith(
+          demoMode: false, online: false, transport: 'connecting');
+      _startLive();
     }
 
     _watchdog = Timer.periodic(
@@ -728,19 +735,29 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       (_) => _watchdogTick(),
     );
 
-    // Account switch: never show the previous restaurant's orders.
+    // Account switch / logout: stop the stream, clear the cached
+    // window of the previous scope, never show its orders.
     String? lastUid = _ref.read(authServiceProvider).currentUser?.uid;
     _ref.listen(authStateProvider, (previous, next) {
       final uid = next.valueOrNull?.uid;
       if (!mounted || uid == lastUid) return;
       lastUid = uid;
-      _queue.clear();
+      unawaited(_cache?.clear() ?? Future.value());
+      _cache = null;
       _knownIds = null;
+      _announcedIds.clear();
+      _cursor = null;
+      _rawWindow = [];
       if (_demoMode) {
         _startDemo();
       } else {
-        state = OrdersState(demoMode: false);
-        if (uid != null) _startPolling();
+        state = OrdersState(
+            demoMode: false, online: false, transport: 'connecting');
+        if (uid != null) {
+          _startLive();
+        } else {
+          _stopLive();
+        }
       }
     });
 
@@ -748,8 +765,18 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       if (!mounted || previous == null) return;
       if (next.demoMode != _demoMode) {
         _switchMode(next.demoMode);
+      } else if (!_demoMode &&
+          (next.baseUrl != previous.baseUrl ||
+              next.accountId != previous.accountId)) {
+        // Server/account scope changed: new cache scope, new stream.
+        state = OrdersState(
+            demoMode: false, online: false, transport: 'connecting');
+        _knownIds = null;
+        _cursor = null;
+        _rawWindow = [];
+        _startLive();
       } else if (_demoMode && next.rushMode != previous.rushMode) {
-        _scheduleArrival(); // new cadence applies from now
+        _scheduleArrival();
       }
     });
   }
@@ -759,8 +786,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   bool _demoMode = true;
 
-  /// One timer drives either demo arrivals or live polling,
-  /// rescheduled after every tick so cadence/backoff can change.
+  /// Demo arrivals timer (live sync uses its own timers below).
   Timer? _timer;
   final List<Timer> _autoAcceptTimers = [];
 
@@ -771,19 +797,36 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   final Set<String> _courierLateAlerted = {};
   final Set<String> _scheduledAlerted = {};
 
-  bool _pollInFlight = false;
+  // --- Real-time sync engine (TABLET_STREAM.md) ---
+  /// Session generation: results from superseded sessions
+  /// (mode/account/server switch) are ignored.
+  int _session = 0;
+  bool _streamConnected = false;
+  bool _legacyMode = false;
+  bool _stopped403 = false;
+  StreamSubscription<SseEvent>? _streamSub;
+  Timer? _fallbackTimer;
+  Timer? _reconnectTimer;
+  Timer? _silenceTimer;
+  int _reconnectAttempt = 0;
+  DateTime? _retryAfterUntil;
+  bool _syncInFlight = false;
+  bool _syncPending = false;
+  String? _cursor;
+  List<Map<String, dynamic>> _rawWindow = [];
+  OrderWindowCache? _cache;
 
-  /// Poll delay after failures: 5s, doubling to a 30s ceiling.
-  int _backoffSeconds = 5;
+  /// Ids already announced (rang) — persisted in the cache so a
+  /// reconnect/reset never rings twice for the same order.
+  final Set<String> _announcedIds = {};
 
-  /// Ids seen on previous polls, to spot brand-new orders.
-  /// Null until the first successful poll (which must not ring
-  /// for orders that were already waiting before app start).
+  /// Ids in the current window. Null until the first fresh
+  /// snapshot (which must not ring for pre-existing orders);
+  /// seeded from cache on restart.
   Set<String>? _knownIds;
 
-  final List<_PendingAction> _queue = [];
-
-  static const Duration _pollInterval = Duration(seconds: 5);
+  static const Duration _fallbackInterval = Duration(seconds: 15);
+  static const Duration _silenceLimit = Duration(seconds: 60);
   static const Duration _autoAcceptDelay = Duration(milliseconds: 900);
 
   AppSettings get _settings => _ref.read(settingsProvider);
@@ -796,15 +839,15 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   void _switchMode(bool demo) {
     _demoMode = demo;
     _timer?.cancel();
-    _queue.clear();
     _knownIds = null;
-    _backoffSeconds = 5;
     unawaited(_alert.stopAlert());
     if (demo) {
+      _stopLive();
       _startDemo();
     } else {
-      state = OrdersState(demoMode: false);
-      _startPolling();
+      state = OrdersState(
+          demoMode: false, online: false, transport: 'connecting');
+      _startLive();
     }
   }
 
@@ -820,6 +863,7 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   // ------------------------------------------------------------------
 
   void _startDemo() {
+    _announcedIds.clear();
     final orders = _demo.seedOrders(DateTime.now());
     KitchenOrder? firstNouvelle;
     for (final order in orders) {
@@ -885,103 +929,354 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   }
 
   // ------------------------------------------------------------------
-  // Live polling
+  // Live sync: SSE stream + changes cursor (TABLET_STREAM.md)
   // ------------------------------------------------------------------
 
-  void _startPolling() {
-    _timer?.cancel();
-    unawaited(_poll());
+  bool _liveSession(int session) =>
+      mounted && !_demoMode && session == _session;
+
+  void _startLive() {
+    final session = ++_session;
+    _streamConnected = false;
+    _legacyMode = false;
+    _stopped403 = false;
+    _reconnectAttempt = 0;
+    _retryAfterUntil = null;
+    _syncPending = false;
+    unawaited(_bootLive(session));
   }
 
-  void _schedulePoll(Duration delay) {
-    _timer?.cancel();
-    if (_demoMode) return;
-    _timer = Timer(delay, () => unawaited(_poll()));
+  void _stopLive() {
+    _session++;
+    _streamConnected = false;
+    _fallbackTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _silenceTimer?.cancel();
+    unawaited(_streamSub?.cancel() ?? Future.value());
+    _streamSub = null;
   }
 
-  /// Manual refresh: poll now instead of waiting for the timer.
-  /// No-op in demo mode.
+  Future<void> _bootLive(int session) async {
+    final uid = _ref.read(authServiceProvider).currentUser?.uid;
+    if (uid == null) return; // auth listener restarts on sign-in
+    final settings = _settings;
+    _cache = OrderWindowCache(OrderWindowCache.scopeFor(
+      uid: uid,
+      accountId: settings.accountId,
+      baseUrl: settings.baseUrl,
+    ));
+    final cached = await _cache!.load();
+    if (!_liveSession(session)) return;
+    if (cached != null && cached.rawOrders.isNotEmpty) {
+      // Show last known window, honestly stale: online only after
+      // a fresh snapshot confirms (TABLET_STREAM.md §5).
+      _cursor = cached.cursor;
+      _rawWindow = cached.rawOrders;
+      _announcedIds.addAll(cached.announcedIds);
+      final orders = cached.orders;
+      _knownIds = orders.map((o) => o.id).toSet();
+      state = state.copyWith(
+        orders: orders,
+        online: false,
+        transport: 'connecting',
+        lastSync: cached.savedAt,
+        error: 'Hors ligne — dernières commandes connues affichées.',
+      );
+    }
+    unawaited(_connectStream(session));
+    requestSync();
+  }
+
+  /// Manual refresh / foreground return: sync now, and reconnect
+  /// the stream if it is down (Retry-After still honored).
   void refresh() {
     if (_demoMode) return;
-    _timer?.cancel();
-    unawaited(_poll());
+    requestSync();
+    if (!_streamConnected && !_legacyMode && !_stopped403) {
+      _reconnectTimer?.cancel();
+      unawaited(_connectStream(_session));
+    }
   }
 
-  Future<void> _poll() async {
-    if (_demoMode || _pollInFlight) return;
-    _pollInFlight = true;
+  void onForeground() => refresh();
+
+  /// Coalesced sync: one changes request at a time; a signal
+  /// during a request runs exactly one more when it finishes.
+  void requestSync() {
+    if (_demoMode || _stopped403) return;
+    if (_syncInFlight) {
+      _syncPending = true;
+      return;
+    }
+    unawaited(_syncLoop(_session));
+  }
+
+  Future<void> _syncLoop(int session) async {
+    _syncInFlight = true;
     try {
-      final fetched = await _ref.read(apiClientProvider).fetchOrders();
-      if (!mounted || _demoMode) return;
+      do {
+        _syncPending = false;
+        await _syncOnce(session);
+      } while (_syncPending && _liveSession(session));
+    } finally {
+      _syncInFlight = false;
+    }
+  }
 
-      final known = _knownIds;
-      final brandNew = known == null
-          ? const <KitchenOrder>[]
-          : fetched
-              .where((o) =>
-                  !known.contains(o.id) && o.status == OrderStatus.nouvelle)
-              .toList();
-      _knownIds = fetched.map((o) => o.id).toSet();
+  bool get _retryAfterActive =>
+      _retryAfterUntil != null && DateTime.now().isBefore(_retryAfterUntil!);
 
-      // Replace with server truth, keeping the selection if the
-      // selected order still exists. Note: optimistic updates for
-      // still-queued offline actions are overwritten here; the
-      // queue flush below replays them server-side and the next
-      // poll reflects them again. Brief flicker, no lost action.
-      final selectedStillThere = fetched.any((o) => o.id == state.selectedId);
-      state = state.copyWith(
-        orders: fetched,
-        online: true,
-        lastSync: DateTime.now(),
-        clearError: true,
-        clearSelected: !selectedStillThere,
+  Future<void> _syncOnce(int session) async {
+    if (!_liveSession(session) || _retryAfterActive) return;
+    final api = _ref.read(apiClientProvider);
+    try {
+      if (_legacyMode) {
+        _applyWindow(session, await api.fetchOrders(), raw: const []);
+        return;
+      }
+      var changes = await api.fetchOrderChanges(since: _cursor);
+      if (!_liveSession(session)) return;
+      var merged = mergeOrderWindow(
+        current: state.orders,
+        currentRaw: _rawWindow,
+        changes: changes,
       );
-      _backoffSeconds = 5;
-      _ref.read(brandsProvider.notifier).syncFromOrders(fetched);
+      if (merged.needsFullRefetch) {
+        // Unknown id after merge: repeat without since (full window).
+        changes = await api.fetchOrderChanges();
+        if (!_liveSession(session)) return;
+        merged = mergeOrderWindow(
+          current: const [],
+          currentRaw: const [],
+          changes: changes,
+        );
+      }
+      _cursor = changes.cursor;
+      _applyWindow(session, merged.orders, raw: merged.rawWindow);
+    } catch (e) {
+      if (!_liveSession(session)) return;
+      _handleSyncError(session, e);
+    }
+  }
 
+  void _applyWindow(
+    int session,
+    List<KitchenOrder> fetched, {
+    required List<Map<String, dynamic>> raw,
+  }) {
+    if (!_liveSession(session)) return;
+    final known = _knownIds;
+    final brandNew = known == null
+        ? const <KitchenOrder>[]
+        : fetched
+            .where((o) =>
+                !known.contains(o.id) &&
+                !_announcedIds.contains(o.id) &&
+                o.status == OrderStatus.nouvelle)
+            .toList();
+    _knownIds = fetched.map((o) => o.id).toSet();
+    _rawWindow = raw;
+    final selectedStillThere = fetched.any((o) => o.id == state.selectedId);
+    state = state.copyWith(
+      orders: fetched,
+      online: true,
+      transport: _legacyMode
+          ? 'legacy'
+          : _streamConnected
+              ? 'stream'
+              : 'fallback',
+      lastSync: DateTime.now(),
+      clearError: true,
+      clearSelected: !selectedStillThere,
+    );
+    _ref.read(brandsProvider.notifier).syncFromOrders(fetched);
+    // Persist window+cursor before ringing: a crash/reconnect
+    // after this point cannot ring twice for these orders.
+    unawaited(_persistWindow().then((_) {
       for (final order in brandNew) {
         _announceNewOrder(order);
       }
-      await _flushQueue();
-      _schedulePoll(_pollInterval);
-    } catch (e) {
-      if (!mounted || _demoMode) return;
-      state = state.copyWith(
-        online: false,
-        error: e is ApiException ? e.message : 'Connexion au serveur perdue',
-      );
-      _schedulePoll(Duration(seconds: _backoffSeconds));
-      _backoffSeconds = (_backoffSeconds * 2).clamp(5, 30);
-    } finally {
-      _pollInFlight = false;
-    }
+    }));
   }
 
-  /// Replay queued offline actions after a successful poll.
-  /// Each action is re-queued once on failure, then dropped with
-  /// an error surfaced — silently retrying forever would replay
-  /// stale kitchen actions (e.g. accepting a long-dead order).
-  Future<void> _flushQueue() async {
-    if (_queue.isEmpty) return;
-    final pending = List<_PendingAction>.of(_queue);
-    _queue.clear();
-    for (final action in pending) {
-      try {
-        await action.run();
-      } catch (_) {
-        action.attempts++;
-        if (action.attempts >= 2) {
-          if (mounted) {
-            state = state.copyWith(
-              error: 'Action abandonnée : ${action.description}',
-            );
-          }
-        } else {
-          _queue.add(action);
-        }
-      }
+  Future<void> _persistWindow() async {
+    final cache = _cache;
+    if (cache == null || _legacyMode) return;
+    await cache.save(
+      cursor: _cursor,
+      rawOrders: _rawWindow,
+      announcedIds: _announcedIds,
+    );
+  }
+
+  void _handleSyncError(int session, Object e) {
+    final status = e is ApiException ? e.statusCode : null;
+    if (status == 404 && !_legacyMode) {
+      // Older deployment without stream routes: legacy list
+      // until upgrade, at fallback cadence (not 5s polling).
+      _legacyMode = true;
+      _streamConnected = false;
+      unawaited(_streamSub?.cancel() ?? Future.value());
+      state = state.copyWith(transport: 'legacy');
+      _ensureFallback(session);
+      requestSync();
+      return;
     }
-    if (mounted) state = state.copyWith(queuedCount: _queue.length);
+    if (status == 403) {
+      _stop403(session);
+      return;
+    }
+    if ((status == 429 || status == 503) && e is ApiException) {
+      // Keep the session/login; honor Retry-After across both
+      // stream and changes; board is stale, decisions disabled.
+      final wait = e.retryAfter ?? reconnectBackoff(_reconnectAttempt);
+      _retryAfterUntil = DateTime.now().add(wait);
+      state = state.copyWith(
+        online: false,
+        transport: 'offline',
+        error: 'Service temporairement indisponible — '
+            'reconnexion automatique, décisions désactivées.',
+      );
+      _scheduleReconnect(session, wait);
+      return;
+    }
+    state = state.copyWith(
+      online: false,
+      transport: _legacyMode ? 'legacy' : 'offline',
+      error: e is ApiException ? e.message : 'Connexion au serveur perdue',
+    );
+    _ensureFallback(session);
+  }
+
+  void _stop403(int session) {
+    _stopped403 = true;
+    _streamConnected = false;
+    _fallbackTimer?.cancel();
+    _reconnectTimer?.cancel();
+    unawaited(_streamSub?.cancel() ?? Future.value());
+    unawaited(_cache?.clear() ?? Future.value());
+    _cursor = null;
+    _rawWindow = [];
+    _knownIds = null;
+    state = OrdersState(
+      demoMode: false,
+      online: false,
+      transport: 'offline',
+      error: 'Accès refusé pour ce compte. Contactez Directo.',
+    );
+  }
+
+  /// 15s fallback polling, only while the stream is disconnected
+  /// (or in legacy mode). Retry-After suppresses requests.
+  void _ensureFallback(int session) {
+    if (_fallbackTimer?.isActive ?? false) return;
+    _fallbackTimer = Timer.periodic(_fallbackInterval, (_) {
+      if (!_liveSession(session) || _stopped403) {
+        _fallbackTimer?.cancel();
+        return;
+      }
+      if (_streamConnected && !_legacyMode) {
+        _fallbackTimer?.cancel();
+        return;
+      }
+      requestSync();
+    });
+  }
+
+  void _scheduleReconnect(int session, Duration delay) {
+    _reconnectTimer?.cancel();
+    if (_legacyMode || _stopped403) return;
+    _reconnectTimer = Timer(delay, () {
+      if (_liveSession(session)) unawaited(_connectStream(session));
+    });
+  }
+
+  Future<void> _connectStream(int session) async {
+    if (!_liveSession(session) ||
+        _streamConnected ||
+        _legacyMode ||
+        _stopped403) {
+      return;
+    }
+    if (_retryAfterActive) {
+      _scheduleReconnect(
+          session, _retryAfterUntil!.difference(DateTime.now()));
+      _ensureFallback(session);
+      return;
+    }
+    final done = Completer<void>();
+    Object? streamError;
+    void armSilence() {
+      _silenceTimer?.cancel();
+      _silenceTimer = Timer(_silenceLimit, () {
+        // 60s without event/heartbeat: dead connection, reconnect.
+        unawaited(_streamSub?.cancel() ?? Future.value());
+        if (!done.isCompleted) done.complete();
+      });
+    }
+
+    try {
+      _streamSub = _ref.read(apiClientProvider).openOrderStream().listen(
+        (event) {
+          if (!_liveSession(session)) return;
+          if (!_streamConnected) {
+            _streamConnected = true;
+            _reconnectAttempt = 0;
+            _fallbackTimer?.cancel();
+            if (state.online) {
+              state = state.copyWith(transport: 'stream');
+            }
+          }
+          armSilence();
+          if (event.isSync) requestSync();
+        },
+        onError: (Object e) {
+          streamError = e;
+          if (!done.isCompleted) done.complete();
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        cancelOnError: true,
+      );
+      armSilence();
+      await done.future;
+    } catch (e) {
+      streamError = e;
+    }
+    _silenceTimer?.cancel();
+    final wasConnected = _streamConnected;
+    _streamConnected = false;
+    _streamSub = null;
+    if (!_liveSession(session) || _legacyMode || _stopped403) return;
+
+    final error = streamError;
+    if (error is ApiException && error.statusCode == 404) {
+      _handleSyncError(session, error); // -> legacy mode
+      return;
+    }
+    if (error is ApiException && error.statusCode == 403) {
+      _stop403(session);
+      return;
+    }
+    if (error is ApiException &&
+        (error.statusCode == 429 || error.statusCode == 503)) {
+      _handleSyncError(session, error); // Retry-After + offline
+      _ensureFallback(session);
+      return;
+    }
+    // EOF (normal ~5min rotation) or transport error: sync
+    // immediately, 15s fallback while down, jittered reconnect
+    // 1s -> 30s. Board stays online only if that sync succeeds;
+    // until then mark stale so decisions pause on old data.
+    if (state.online) {
+      state = state.copyWith(online: false, transport: 'fallback');
+    }
+    requestSync();
+    _ensureFallback(session);
+    final delay = reconnectBackoff(wasConnected ? 0 : _reconnectAttempt);
+    if (!wasConnected) _reconnectAttempt++;
+    _scheduleReconnect(session, delay);
   }
 
   // ------------------------------------------------------------------
@@ -1009,6 +1304,9 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     // Scheduled: stay quiet until 15 min before fire time;
     // watchdog announces then. Stale never rings.
     if (!order.alertDue) return;
+    if (!_demoMode && _announcedIds.contains(order.id)) return;
+    _announcedIds.add(order.id);
+    if (!_demoMode) unawaited(_persistWindow());
     _scheduledAlerted.add(order.id);
     if (_settings.soundOn) {
       unawaited(_alert.newOrderAlert(tone: _toneForOrder(order)));
@@ -1089,7 +1387,20 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   // Actions (optimistic; API follows in live mode)
   // ------------------------------------------------------------------
 
+  bool get _decisionsBlocked => !_demoMode && !state.online;
+
+  Future<void>? _guardDecision() {
+    if (!_decisionsBlocked) return null;
+    state = state.copyWith(
+      error: 'Hors ligne — décisions désactivées jusqu\'à la '
+          'reconnexion (données possiblement périmées).',
+    );
+    return Future.value();
+  }
+
   Future<void> accept(String id, int prepMinutes) {
+    final blocked = _guardDecision();
+    if (blocked != null) return blocked;
     _updateOrder(
       id,
       (o) => o.copyWith(
@@ -1106,6 +1417,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   }
 
   Future<void> reject(String id, String reason) {
+    final blocked = _guardDecision();
+    if (blocked != null) return blocked;
     _updateOrder(id, (o) => o.copyWith(status: OrderStatus.refusee));
     _stopAlertIfQueueClear();
     return _runRemote(
@@ -1116,6 +1429,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   /// Cancel an accepted (preparing) order with a reason.
   Future<void> cancelAccepted(String id, String reason) {
+    final blocked = _guardDecision();
+    if (blocked != null) return blocked;
     _updateOrder(id, (o) => o.copyWith(status: OrderStatus.refusee));
     _stopAlertIfQueueClear();
     return _runRemote(
@@ -1126,6 +1441,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
 
   /// Deliveroo prep stage (En préparation → Emballage).
   Future<void> setPrepStage(String id, PrepStage stage) {
+    final blocked = _guardDecision();
+    if (blocked != null) return blocked;
     _updateOrder(id, (o) => o.copyWith(prepStage: stage));
     return _runRemote(
       'étape de préparation',
@@ -1159,12 +1476,17 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       addDemoOrder();
       return 1;
     }
-    final before = state.orders.length;
     refresh();
-    return before;
+    // Wait for the coalesced sync to settle (bounded).
+    for (var i = 0; i < 40 && _syncInFlight; i++) {
+      await Future<void>.delayed(Duration(milliseconds: 100));
+    }
+    return state.orders.length;
   }
 
   Future<void> markReady(String id) {
+    final blocked = _guardDecision();
+    if (blocked != null) return blocked;
     _updateOrder(
       id,
       (o) => o.copyWith(status: OrderStatus.prete, readyAt: DateTime.now()),
@@ -1176,6 +1498,8 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   }
 
   Future<void> markHandoff(String id) {
+    final blocked = _guardDecision();
+    if (blocked != null) return blocked;
     Provider? provider;
     for (final o in state.orders) {
       if (o.id == id) provider = o.provider;
@@ -1196,9 +1520,9 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     );
   }
 
-  /// In demo mode actions are local only (the UI shows its toast).
-  /// In live mode a failed call queues the action for the next
-  /// successful poll and flips the board offline.
+  /// In demo mode actions are local only. In live mode a failed
+  /// decision is NEVER queued/auto-replayed (TABLET_STREAM.md):
+  /// surface the error and resync to server truth.
   Future<void> _runRemote(
     String description,
     Future<void> Function() call,
@@ -1206,22 +1530,24 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
     if (_demoMode) return;
     try {
       await call();
+      requestSync();
     } catch (e) {
-      _queue.add(_PendingAction(description, call));
-      if (mounted) state = state.copyWith(queuedCount: _queue.length);
       if (mounted) {
         state = state.copyWith(
           online: false,
+          transport: 'offline',
           error: e is ApiException
               ? e.message
-              : 'Action mise en attente : $description',
+              : 'Échec : $description. Vérifiez la connexion.',
         );
       }
+      requestSync();
     }
   }
 
   @override
   void dispose() {
+    _stopLive();
     _timer?.cancel();
     _watchdog?.cancel();
     for (final timer in _autoAcceptTimers) {

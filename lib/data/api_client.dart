@@ -16,16 +16,21 @@ import 'package:http/http.dart' as http;
 
 import '../domain/order.dart';
 import '../domain/refund.dart';
+import 'order_sync.dart';
 
 /// A failed Directo API call. [message] is safe to show in the UI
 /// (French where we generate it ourselves).
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(this.message, {this.statusCode, this.retryAfter});
 
   final String message;
 
   /// HTTP status when the server answered; null on network/timeout.
   final int? statusCode;
+
+  /// Retry-After on 429/503: caller must not retry before this.
+  /// Session/login is preserved on 503 (TABLET_STREAM.md).
+  final Duration? retryAfter;
 
   @override
   String toString() => statusCode == null
@@ -37,10 +42,12 @@ class DirectoApiClient {
   DirectoApiClient({
     required String baseUrl,
     Future<String?> Function()? tokenProvider,
+    Future<String?> Function()? tokenRefresher,
     Future<void> Function()? onUnauthorized,
     http.Client? client,
   })  : _baseUrl = _stripTrailingSlash(baseUrl.trim()),
         _tokenProvider = tokenProvider,
+        _tokenRefresher = tokenRefresher,
         _onUnauthorized = onUnauthorized,
         _client = client ?? http.Client();
 
@@ -50,12 +57,15 @@ class DirectoApiClient {
   /// via FirebaseAuth getIdToken). Null = unauthenticated.
   final Future<String?> Function()? _tokenProvider;
 
-  /// Called once per 401 (revoked token / missing membership).
-  /// Wired to Firebase sign-out: no refresh/retry loop.
+  /// Force-refresh the Firebase ID token after a 401 (once).
+  final Future<String?> Function()? _tokenRefresher;
+
+  /// Called when a 401 survives one forced token refresh
+  /// (revoked token / missing membership): sign out to login.
   final Future<void> Function()? _onUnauthorized;
   final http.Client _client;
 
-  /// Every request is capped: a hung socket must not stall polling.
+  /// Every request is capped: a hung socket must not stall sync.
   static const Duration _timeout = Duration(seconds: 8);
 
   static String _stripTrailingSlash(String url) =>
@@ -72,11 +82,21 @@ class DirectoApiClient {
         host.endsWith('.ngrok.app');
   }
 
-  Future<Map<String, String>> get _headers async {
-    final token = await _tokenProvider?.call();
+  Future<Map<String, String>> _headers({String? tokenOverride}) async {
+    final token = tokenOverride ?? await _tokenProvider?.call();
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      if (_isNgrokTunnel) 'ngrok-skip-browser-warning': '1',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  Future<Map<String, String>> _streamHeaders({String? tokenOverride}) async {
+    final token = tokenOverride ?? await _tokenProvider?.call();
+    return {
+      'Accept': 'text/event-stream',
+      'Cache-Control': 'no-cache',
       if (_isNgrokTunnel) 'ngrok-skip-browser-warning': '1',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
@@ -110,6 +130,77 @@ class DirectoApiClient {
         .whereType<Map<dynamic, dynamic>>()
         .map((raw) => parseOrder(raw.cast<String, dynamic>()))
         .toList();
+  }
+
+  /// GET /orders/changes?since=CURSOR — incremental window sync
+  /// (TABLET_STREAM.md). 404 = older deployment: caller falls
+  /// back to legacy [fetchOrders]. 429/503 carry Retry-After.
+  Future<OrderChanges> fetchOrderChanges({String? since}) async {
+    final path = since == null || since.isEmpty
+        ? '/orders/changes'
+        : '/orders/changes?since=${Uri.encodeQueryComponent(since)}';
+    final decoded = await _send(
+        (headers) => _client.get(_uri(path), headers: headers));
+    try {
+      return OrderChanges.parse(decoded);
+    } on FormatException {
+      throw ApiException('Réponse serveur inattendue (synchronisation)');
+    }
+  }
+
+  /// GET /orders/stream — SSE sync signals (no order records).
+  /// Streaming client, no whole-response buffering, no short
+  /// request deadline on the body; fresh token per connection.
+  /// Throws [ApiException] on non-200 (404 legacy, 429/503 with
+  /// Retry-After, 401 after one forced refresh + sign-out).
+  /// Cancelling the subscription closes the connection.
+  Stream<SseEvent> openOrderStream() async* {
+    var response = await _sendStream();
+    if (response.statusCode == 401) {
+      final fresh = await _tokenRefresher?.call();
+      if (fresh != null && fresh.isNotEmpty) {
+        response = await _sendStream(tokenOverride: fresh);
+      }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = await response.stream
+          .transform(utf8.decoder)
+          .join()
+          .timeout(_timeout, onTimeout: () => '');
+      dynamic decoded;
+      try {
+        decoded = body.trim().isEmpty ? null : jsonDecode(body);
+      } on FormatException {
+        decoded = null;
+      }
+      if (response.statusCode == 401) await _onUnauthorized?.call();
+      throw ApiException(
+        _errorMessage(decoded) ??
+            'Flux de commandes indisponible (${response.statusCode})',
+        statusCode: response.statusCode,
+        retryAfter: parseRetryAfter(response.headers['retry-after']),
+      );
+    }
+    final parser = SseParser();
+    await for (final line in response.stream
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())) {
+      final event = parser.addLine(line);
+      if (event != null) yield event;
+    }
+  }
+
+  Future<http.StreamedResponse> _sendStream({String? tokenOverride}) async {
+    final request = http.Request('GET', _uri('/orders/stream'))
+      ..headers.addAll(await _streamHeaders(tokenOverride: tokenOverride));
+    try {
+      // Deadline covers connect + headers only, never the body.
+      return await _client.send(request).timeout(_timeout);
+    } on TimeoutException {
+      throw ApiException('Le serveur ne répond pas (délai dépassé)');
+    } on http.ClientException catch (e) {
+      throw ApiException('Connexion impossible : ${e.message}');
+    }
   }
 
   /// POST /orders/:id/accept — verified body {prepTimeSeconds}
@@ -594,15 +685,14 @@ class DirectoApiClient {
   /// for empty bodies).
   Future<dynamic> _send(
       Future<http.Response> Function(Map<String, String> headers) run) async {
-    final http.Response response;
-    try {
-      response = await run(await _headers).timeout(_timeout);
-    } on TimeoutException {
-      throw ApiException('Le serveur ne répond pas (délai dépassé)');
-    } on http.ClientException catch (e) {
-      throw ApiException('Connexion impossible : ${e.message}');
-    } catch (e) {
-      throw ApiException('Erreur réseau : $e');
+    var response = await _runOnce(run);
+    if (response.statusCode == 401 && _tokenRefresher != null) {
+      // TABLET_STREAM.md: refresh token once, then require login
+      // if still unauthorized. Never a refresh loop.
+      final fresh = await _tokenRefresher.call();
+      if (fresh != null && fresh.isNotEmpty) {
+        response = await _runOnce(run, tokenOverride: fresh);
+      }
     }
 
     dynamic decoded;
@@ -616,9 +706,6 @@ class DirectoApiClient {
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       if (response.statusCode == 401) {
-        // Backend verifyIdToken (revocation) + active membership
-        // required; missing membership is also 401. Sign out to
-        // the login gate instead of refreshing in a loop.
         await _onUnauthorized?.call();
         throw ApiException(
           _errorMessage(decoded) ??
@@ -627,12 +714,32 @@ class DirectoApiClient {
           statusCode: 401,
         );
       }
+      // 429/503: keep the session, honor Retry-After. 403 is
+      // surfaced as-is; the sync engine stops + clears on it.
       throw ApiException(
         _errorMessage(decoded) ?? 'Erreur serveur (${response.statusCode})',
         statusCode: response.statusCode,
+        retryAfter: parseRetryAfter(response.headers['retry-after']),
       );
     }
     return decoded;
+  }
+
+  Future<http.Response> _runOnce(
+    Future<http.Response> Function(Map<String, String> headers) run, {
+    String? tokenOverride,
+  }) async {
+    try {
+      return await run(await _headers(tokenOverride: tokenOverride))
+          .timeout(_timeout);
+    } on TimeoutException {
+      throw ApiException('Le serveur ne répond pas (délai dépassé)');
+    } on http.ClientException catch (e) {
+      throw ApiException('Connexion impossible : ${e.message}');
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Erreur réseau : $e');
+    }
   }
 
   String? _errorMessage(dynamic decoded) {

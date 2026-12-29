@@ -688,6 +688,7 @@ class _PrimaryAction extends ConsumerWidget {
   @override Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(ordersProvider.notifier);
     final settings = ref.watch(settingsProvider);
+    final stale = ref.watch(ordersProvider).stale;
     final (label, icon, color, action) = switch (order.status) {
       OrderStatus.nouvelle => (
           'Accepter · ${settings.prepMinutes} min', Icons.check,
@@ -705,7 +706,7 @@ class _PrimaryAction extends ConsumerWidget {
           () async => showOrderDrawer(context, order.id)),
     };
     return SizedBox(height: 52, child: FilledButton.icon(
-      onPressed: busy ? null : () async {
+      onPressed: (busy || (stale && order.status != OrderStatus.terminee && order.status != OrderStatus.refusee)) ? null : () async {
         onBusy(true);
         try { await action(); } finally { onBusy(false); }
       },
@@ -844,7 +845,7 @@ class _IncomingOrderState extends ConsumerState<_IncomingOrder> {
         SizedBox(height: 18),
         Row(children: [
           SizedBox(height: 64, width: 180, child: OutlinedButton(
-            onPressed: _busy ? null : () async {
+            onPressed: (_busy || ref.watch(ordersProvider).stale) ? null : () async {
               final ok = await showDialog<bool>(context: context,
                 builder: (_) => AlertDialog(
                   title: Text('Refuser ${o.displayNumber} ?'),
@@ -871,7 +872,7 @@ class _IncomingOrderState extends ConsumerState<_IncomingOrder> {
               fontWeight: FontWeight.w700)))),
           SizedBox(width: 16),
           Expanded(child: SizedBox(height: 64, child: FilledButton.icon(
-            onPressed: _busy ? null : () async {
+            onPressed: (_busy || ref.watch(ordersProvider).stale) ? null : () async {
               setState(() => _busy = true);
               await ref.read(ordersProvider.notifier).accept(o.id, _prep!);
               if (context.mounted) _close();

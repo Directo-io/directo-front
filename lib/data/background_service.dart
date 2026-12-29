@@ -5,7 +5,7 @@ import '../ui/format.dart';
 
 /// Android foreground-service bridge ("directo/background").
 ///
-/// The service keeps the process (and therefore Dart polling /
+/// The service keeps the process (and therefore Dart SSE sync /
 /// demo arrivals) alive in background and with the screen off —
 /// orders must arrive even when Directo is not on screen.
 /// New orders while backgrounded fire a heads-up notification

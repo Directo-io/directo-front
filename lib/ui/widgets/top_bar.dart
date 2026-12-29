@@ -35,7 +35,9 @@ class TopBar extends ConsumerWidget {
             ? ('Hors ligne', DirectoColors.red, Icons.wifi_off)
             : orders.lastSync == null
                 ? ('Connexion…', DirectoColors.amber, Icons.sync)
-                : anyPaused
+                : orders.transport != 'stream'
+                    ? ('Reconnexion…', DirectoColors.amber, Icons.sync)
+                    : anyPaused
                     ? ('Pause partielle', DirectoColors.amber,
                         Icons.pause_circle_outline)
                     : ('Ouvert · connecté', DirectoColors.green,
@@ -90,7 +92,9 @@ class TopBar extends ConsumerWidget {
                   ? 'Mode démo — données simulées'
                   : critical ? 'Hors ligne'
                   : orders.lastSync == null ? 'Connexion en cours…'
-                  : 'Connecté · synchronisé à ${formatTime(orders.lastSync!)}')),
+                  : orders.transport == 'stream'
+                      ? 'Temps réel · synchronisé à ${formatTime(orders.lastSync!)}'
+                      : 'Synchronisation périodique · ${formatTime(orders.lastSync!)}')),
             PopupMenuItem(enabled: false, child: _StatusLine(
               icon: Icons.delivery_dining,
               color: settings.uberOpen
@@ -270,7 +274,7 @@ class _AvatarMenu extends ConsumerWidget {
         PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 2.1.0',
+            'Directo · Version 2.2.0',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,

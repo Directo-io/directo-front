@@ -1,7 +1,7 @@
 name: directo
 description: "Directo - tablet-first restaurant order manager (Uber Eats + Deliveroo)."
 publish_to: 'none'
-version: 2.1.0+17
+version: 2.2.0+18
 
 environment:
   sdk: ^3.4.0
