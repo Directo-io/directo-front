@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 
 import '../domain/order.dart';
 import '../domain/refund.dart';
+import 'device_session.dart';
 import 'order_sync.dart';
 
 /// A failed Directo API call. [message] is safe to show in the UI
@@ -44,11 +45,13 @@ class DirectoApiClient {
     Future<String?> Function()? tokenProvider,
     Future<String?> Function()? tokenRefresher,
     Future<void> Function()? onUnauthorized,
+    String? selectedAccountId,
     http.Client? client,
   })  : _baseUrl = _stripTrailingSlash(baseUrl.trim()),
         _tokenProvider = tokenProvider,
         _tokenRefresher = tokenRefresher,
         _onUnauthorized = onUnauthorized,
+        _selectedAccountId = selectedAccountId?.trim(),
         _client = client ?? http.Client();
 
   final String _baseUrl;
@@ -63,6 +66,13 @@ class DirectoApiClient {
   /// Called when a 401 survives one forced token refresh
   /// (revoked token / missing membership): sign out to login.
   final Future<void> Function()? _onUnauthorized;
+
+  /// Account selected from GET /me memberships (or the legacy
+  /// manual accountId). Sent as X-Directo-Account on EVERY
+  /// request — orders, stream, changes, menu, actions, devices —
+  /// when non-empty (DirectoBack 140fa9c). A per-request override
+  /// validates a switch candidate before it is committed.
+  final String? _selectedAccountId;
   final http.Client _client;
 
   /// Every request is capped: a hung socket must not stall sync.
@@ -82,27 +92,111 @@ class DirectoApiClient {
         host.endsWith('.ngrok.app');
   }
 
-  Future<Map<String, String>> _headers({String? tokenOverride}) async {
+  String? _accountHeader({String? accountOverride, bool omitAccount = false}) {
+    if (omitAccount) return null;
+    final account = (accountOverride ?? _selectedAccountId)?.trim() ?? '';
+    return account.isEmpty ? null : account;
+  }
+
+  Future<Map<String, String>> _headers({
+    String? tokenOverride,
+    String? accountOverride,
+    bool omitAccount = false,
+  }) async {
     final token = tokenOverride ?? await _tokenProvider?.call();
+    final account =
+        _accountHeader(accountOverride: accountOverride, omitAccount: omitAccount);
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       if (_isNgrokTunnel) 'ngrok-skip-browser-warning': '1',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      if (account != null) 'X-Directo-Account': account,
     };
   }
 
-  Future<Map<String, String>> _streamHeaders({String? tokenOverride}) async {
+  Future<Map<String, String>> _streamHeaders({
+    String? tokenOverride,
+    String? accountOverride,
+    bool omitAccount = false,
+  }) async {
     final token = tokenOverride ?? await _tokenProvider?.call();
+    final account =
+        _accountHeader(accountOverride: accountOverride, omitAccount: omitAccount);
     return {
       'Accept': 'text/event-stream',
       'Cache-Control': 'no-cache',
       if (_isNgrokTunnel) 'ngrok-skip-browser-warning': '1',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      if (account != null) 'X-Directo-Account': account,
     };
   }
 
   Uri _uri(String path) => Uri.parse('$_baseUrl$path');
+
+  // ------------------------------------------------------------------
+  // Device session (/me, locations, heartbeat — 140fa9c)
+  // ------------------------------------------------------------------
+
+  /// GET /me — {uid, role, accountId?, memberships?[] candidate
+  /// ids, locationId?, storeIds?[]}. 404 = older deployment:
+  /// caller falls back to the legacy manual accountId flow.
+  /// [omitAccount] re-reads /me without a possibly-revoked
+  /// persisted selection (one bounded recovery, never a loop).
+  Future<MeInfo> fetchMe({String? accountOverride, bool omitAccount = false}) async {
+    final decoded = await _send(
+      (headers) => _client.get(_uri('/me'), headers: headers),
+      accountOverride: accountOverride,
+      omitAccount: omitAccount,
+    );
+    try {
+      return MeInfo.parse(decoded);
+    } on FormatException {
+      throw ApiException('Réponse serveur inattendue (session)');
+    }
+  }
+
+  /// GET /devices/locations — [{id, name, storeIds[]}] for the
+  /// selected account. Staff receive only their location.
+  /// [accountOverride] validates a switch candidate: a revoked
+  /// candidate answers 403 and the current session is untouched.
+  Future<List<DeviceLocation>> fetchLocations({String? accountOverride}) async {
+    final decoded = await _send(
+      (headers) => _client.get(_uri('/devices/locations'), headers: headers),
+      accountOverride: accountOverride,
+    );
+    try {
+      return DeviceLocation.parseList(decoded);
+    } on FormatException {
+      throw ApiException('Réponse serveur inattendue (établissements)');
+    }
+  }
+
+  /// POST /devices/heartbeat {installationId, locationId,
+  /// version, printer: online|offline|unknown}. Sent every 90s
+  /// while live + on printer/location/account change; the
+  /// server coalesces writes at 55s.
+  Future<void> sendHeartbeat({
+    required String installationId,
+    required String locationId,
+    required PrinterStatus printer,
+    String version = directoAppVersion,
+    String? accountOverride,
+  }) async {
+    await _send(
+      (headers) => _client.post(
+        _uri('/devices/heartbeat'),
+        headers: headers,
+        body: jsonEncode(heartbeatPayload(
+          installationId: installationId,
+          locationId: locationId,
+          printer: printer,
+          version: version,
+        )),
+      ),
+      accountOverride: accountOverride,
+    );
+  }
 
   // ------------------------------------------------------------------
   // Orders
@@ -331,8 +425,9 @@ class DirectoApiClient {
   /// Store: id/brandId/displayName/locationLabel/provider/
   /// status/integrationEnabled/connected; external provider ids
   /// are NOT exposed — flagged to Astra, owner pause needs them
-  /// or an owner-scoped pause route). Needs [accountId] from
-  /// Réglages until a /me endpoint exists (pending Astra).
+  /// or an owner-scoped pause route). [accountId] is the account
+  /// selected from GET /me memberships (legacy manual id on old
+  /// deployments); X-Directo-Account rides along either way.
   /// Without accountId, falls back to ASSUMED GET /brands.
   Future<List<Brand>> fetchBrands({String? accountId}) async {
     final account = accountId?.trim() ?? '';
@@ -684,14 +779,22 @@ class DirectoApiClient {
   /// [ApiException] and returning the decoded JSON body (or null
   /// for empty bodies).
   Future<dynamic> _send(
-      Future<http.Response> Function(Map<String, String> headers) run) async {
-    var response = await _runOnce(run);
+    Future<http.Response> Function(Map<String, String> headers) run, {
+    String? accountOverride,
+    bool omitAccount = false,
+  }) async {
+    var response = await _runOnce(run,
+        accountOverride: accountOverride, omitAccount: omitAccount);
     if (response.statusCode == 401 && _tokenRefresher != null) {
       // TABLET_STREAM.md: refresh token once, then require login
-      // if still unauthorized. Never a refresh loop.
+      // if still unauthorized. Never a refresh loop. 403 is NOT
+      // retried: revoked access stays revoked (140fa9c).
       final fresh = await _tokenRefresher.call();
       if (fresh != null && fresh.isNotEmpty) {
-        response = await _runOnce(run, tokenOverride: fresh);
+        response = await _runOnce(run,
+            tokenOverride: fresh,
+            accountOverride: accountOverride,
+            omitAccount: omitAccount);
       }
     }
 
@@ -728,10 +831,15 @@ class DirectoApiClient {
   Future<http.Response> _runOnce(
     Future<http.Response> Function(Map<String, String> headers) run, {
     String? tokenOverride,
+    String? accountOverride,
+    bool omitAccount = false,
   }) async {
     try {
-      return await run(await _headers(tokenOverride: tokenOverride))
-          .timeout(_timeout);
+      return await run(await _headers(
+        tokenOverride: tokenOverride,
+        accountOverride: accountOverride,
+        omitAccount: omitAccount,
+      )).timeout(_timeout);
     } on TimeoutException {
       throw ApiException('Le serveur ne répond pas (délai dépassé)');
     } on http.ClientException catch (e) {

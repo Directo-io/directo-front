@@ -24,9 +24,18 @@ import 'background_service.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 import 'demo_generator.dart';
+import 'device_session.dart';
 import 'order_sync.dart';
 import 'printer_service.dart';
 
+export 'device_session.dart'
+    show
+        AccountCandidate,
+        DeviceLocation,
+        MeInfo,
+        PrinterStatus,
+        PrinterStatusX,
+        directoAppVersion;
 export 'printer_service.dart' show PrinterKind, PrinterKindX;
 
 // =====================================================================
@@ -65,6 +74,7 @@ class AppSettings {
     this.ordersDensity = 'comfortable',
     this.kitchenMode = false,
     this.activeLocation = '',
+    this.activeLocationId = '',
   });
 
   /// DirectoBack base URL. Default = Render sandbox (no /api),
@@ -72,8 +82,10 @@ class AppSettings {
   /// sleeps after 15 min idle — first poll may cold-start.
   final String baseUrl;
 
-  /// DirectoBack account id (owner brands/stores routes).
-  /// Empty until a /me endpoint exists (pending Astra).
+  /// Selected DirectoBack account: chosen from GET /me
+  /// memberships and sent as X-Directo-Account on every request.
+  /// On older deployments without /me this is the legacy manual
+  /// accountId from Réglages (internal section).
   final String accountId;
 
   final String restaurantName;
@@ -136,7 +148,10 @@ class AppSettings {
   final String ordersLayout; // cards|list
   final String ordersDensity; // comfortable|compact
   final bool kitchenMode;
+  /// Display name of the device location (header). The id is
+  /// authoritative; the name is mirrored for legacy/demo use.
   final String activeLocation;
+  final String activeLocationId;
 
   int toneForBrand(String brandName) => brandTones[brandName] ?? 1;
 
@@ -195,6 +210,7 @@ class AppSettings {
     String? ordersDensity,
     bool? kitchenMode,
     String? activeLocation,
+    String? activeLocationId,
   }) {
     return AppSettings(
       baseUrl: baseUrl ?? this.baseUrl,
@@ -226,6 +242,7 @@ class AppSettings {
       ordersDensity: ordersDensity ?? this.ordersDensity,
       kitchenMode: kitchenMode ?? this.kitchenMode,
       activeLocation: activeLocation ?? this.activeLocation,
+      activeLocationId: activeLocationId ?? this.activeLocationId,
     );
   }
 }
@@ -296,6 +313,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         ordersDensity: prefs.getString('${_prefix}ordersDensity') ?? 'comfortable',
         kitchenMode: prefs.getBool('${_prefix}kitchenMode.${(prefs.getString('${_prefix}accountId') ?? '').isEmpty ? 'demo' : prefs.getString('${_prefix}accountId')}') ?? false,
         activeLocation: prefs.getString('${_prefix}activeLocation') ?? '',
+        activeLocationId:
+            prefs.getString('${_prefix}activeLocationId') ?? '',
       );
     } catch (_) {
       // No persistence available: defaults (demo mode) still work.
@@ -341,6 +360,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         prefs.setString('${_prefix}ordersDensity', s.ordersDensity),
         prefs.setBool('${_prefix}kitchenMode.${s.accountId.isEmpty ? 'demo' : s.accountId}', s.kitchenMode),
         prefs.setString('${_prefix}activeLocation', s.activeLocation),
+        prefs.setString('${_prefix}activeLocationId', s.activeLocationId),
       ]);
     } catch (_) {
       // Persistence is best-effort; in-memory state already applied.
@@ -419,7 +439,14 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   void setOrdersLayout(String v)=>_update(state.copyWith(ordersLayout:v));
   void setOrdersDensity(String v)=>_update(state.copyWith(ordersDensity:v));
   void setKitchenMode(bool v)=>_update(state.copyWith(kitchenMode:v));
-  void setActiveLocation(String v)=>_update(state.copyWith(activeLocation:v));
+  void setActiveLocation(String v, {String id = ''}) =>
+      _update(state.copyWith(activeLocation: v, activeLocationId: id));
+
+  /// Account selection from /me memberships (or legacy manual
+  /// edit). Persisted; apiClientProvider rebuilds with the new
+  /// X-Directo-Account header and orders/brands/menu reset via
+  /// their settings listeners.
+  void setAccountId(String v) => _update(state.copyWith(accountId: v.trim()));
   void setRushMode(bool value) => _update(state.copyWith(rushMode: value));
 
   static Map<String, int> _decodeTones(String? raw) {
@@ -503,9 +530,11 @@ final authStateProvider = StreamProvider<User?>((ref) async* {
 /// auto-refreshes); no manual token anywhere.
 final apiClientProvider = rp.Provider<DirectoApiClient>((ref) {
   final baseUrl = ref.watch(settingsProvider.select((s) => s.baseUrl));
+  final accountId = ref.watch(settingsProvider.select((s) => s.accountId));
   final auth = ref.watch(authServiceProvider);
   return DirectoApiClient(
     baseUrl: baseUrl,
+    selectedAccountId: accountId.isEmpty ? null : accountId,
     tokenProvider: () => auth.idToken(),
     tokenRefresher: () => auth.idToken(forceRefresh: true),
     onUnauthorized: auth.signOut,
@@ -769,9 +798,12 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
           (next.baseUrl != previous.baseUrl ||
               next.accountId != previous.accountId)) {
         // Server/account scope changed: new cache scope, new stream.
+        // Announced ids belong to the old scope: never carry them
+        // across accounts (a same-id order must ring in the new one).
         state = OrdersState(
             demoMode: false, online: false, transport: 'connecting');
         _knownIds = null;
+        _announcedIds.clear();
         _cursor = null;
         _rawWindow = [];
         _startLive();
@@ -991,6 +1023,16 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
   /// the stream if it is down (Retry-After still honored).
   void refresh() {
     if (_demoMode) return;
+    if (_stopped403) {
+      // Explicit refresh/foreground after access may have been
+      // restored: one fresh attempt, not a retry loop. A repeat
+      // 403 stops again via _stop403.
+      _stopped403 = false;
+      state = OrdersState(
+          demoMode: false, online: false, transport: 'connecting');
+      _startLive();
+      return;
+    }
     requestSync();
     if (!_streamConnected && !_legacyMode && !_stopped403) {
       _reconnectTimer?.cancel();
@@ -1020,6 +1062,37 @@ class OrdersNotifier extends StateNotifier<OrdersState> {
       } while (_syncPending && _liveSession(session));
     } finally {
       _syncInFlight = false;
+      // A scope switch during the request queued a sync for the
+      // NEW session while this loop owned the old one: run it
+      // now instead of waiting for the next stream event.
+      if (_syncPending && mounted && !_demoMode && !_stopped403) {
+        _syncPending = false;
+        unawaited(_syncLoop(_session));
+      }
+    }
+  }
+
+  /// Account switch / blocked session: close the stream, clear
+  /// the cached window of the previous scope and blank the
+  /// board BEFORE the new account is applied, so no order from
+  /// the old tenant can render under the new one. The settings
+  /// account listener restarts live sync for the new scope.
+  void resetForScopeChange({String? error}) {
+    _stopLive();
+    unawaited(_cache?.clear() ?? Future.value());
+    _cache = null;
+    _knownIds = null;
+    _announcedIds.clear();
+    _cursor = null;
+    _rawWindow = [];
+    _syncPending = false;
+    if (!_demoMode) {
+      state = OrdersState(
+        demoMode: false,
+        online: false,
+        transport: error == null ? 'connecting' : 'offline',
+        error: error,
+      );
     }
   }
 
@@ -1723,6 +1796,14 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
           } else {
             unawaited(refreshFromBackend());
           }
+        } else if (!next.demoMode &&
+            (next.accountId != previous.accountId ||
+                next.baseUrl != previous.baseUrl)) {
+          // Account switch: old tenant brands must not render
+          // under the new account while refetching.
+          _fromBackend = false;
+          state = const [];
+          unawaited(refreshFromBackend());
         }
       });
     }
@@ -1791,9 +1872,12 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
 
   /// Live mode: GET /brands (assumed endpoint). Failure is silent:
   /// [syncFromOrders] fallback keeps real brand/store ids usable.
+  bool _refreshingBrands = false;
+
   Future<void> refreshFromBackend() async {
     final ref = _ref;
-    if (ref == null || _demo) return;
+    if (ref == null || _demo || _refreshingBrands) return;
+    _refreshingBrands = true;
     try {
       final brands = await ref
           .read(apiClientProvider)
@@ -1803,6 +1887,8 @@ class BrandsNotifier extends StateNotifier<List<Brand>> {
       state = brands;
     } catch (_) {
       // Assumed endpoint not live yet: orders-derived fallback.
+    } finally {
+      _refreshingBrands = false;
     }
   }
 
@@ -2046,6 +2132,20 @@ class RefundsNotifier extends StateNotifier<RefundsState> {
     } else {
       refresh();
     }
+    _ref.listen<AppSettings>(settingsProvider, (previous, next) {
+      if (!mounted || previous == null) return;
+      if (next.demoMode != previous.demoMode ||
+          next.accountId != previous.accountId ||
+          next.baseUrl != previous.baseUrl) {
+        // Never carry one tenant's refunds into another account.
+        state = RefundsState(
+          refunds: next.demoMode
+              ? DemoOrderGenerator().seedRefunds(DateTime.now())
+              : const [],
+        );
+        if (!next.demoMode) refresh();
+      }
+    });
   }
 
   final Ref _ref;
@@ -2148,4 +2248,738 @@ class RefundsNotifier extends StateNotifier<RefundsState> {
 
 final refundsProvider = StateNotifierProvider<RefundsNotifier, RefundsState>(
   (ref) => RefundsNotifier(ref),
+);
+
+// =====================================================================
+// Printer status (probe + print outcome -> pill/banner/heartbeat)
+// =====================================================================
+
+class PrinterStatusState {
+  const PrinterStatusState({
+    this.status = PrinterStatus.unknown,
+    this.lastProbeAt,
+    this.lastPrintAt,
+    this.probing = false,
+  });
+
+  final PrinterStatus status;
+  final DateTime? lastProbeAt;
+  final DateTime? lastPrintAt;
+  final bool probing;
+
+  PrinterStatusState copyWith({
+    PrinterStatus? status,
+    DateTime? lastProbeAt,
+    DateTime? lastPrintAt,
+    bool? probing,
+  }) =>
+      PrinterStatusState(
+        status: status ?? this.status,
+        lastProbeAt: lastProbeAt ?? this.lastProbeAt,
+        lastPrintAt: lastPrintAt ?? this.lastPrintAt,
+        probing: probing ?? this.probing,
+      );
+}
+
+/// Honest printer reachability: light TCP probe for Wi-Fi
+/// printers (every 60s + on config change + on demand), print
+/// outcomes for both kinds. Unknown until observed — never a
+/// fake green. Bluetooth cannot be probed without connecting,
+/// so its status comes from the last print only.
+class PrinterStatusNotifier extends StateNotifier<PrinterStatusState> {
+  PrinterStatusNotifier(this._ref) : super(PrinterStatusState()) {
+    _configKey = _keyOf(_ref.read(settingsProvider));
+    _ref.listen<AppSettings>(settingsProvider, (previous, next) {
+      if (!mounted) return;
+      final key = _keyOf(next);
+      if (key == _configKey) return;
+      _configKey = key;
+      // New printer = no observations yet.
+      _probeReachable = null;
+      _lastPrintSucceeded = null;
+      state = PrinterStatusState();
+      _manageTimer();
+      unawaited(probeNow());
+    });
+    _manageTimer();
+    unawaited(probeNow());
+  }
+
+  final Ref _ref;
+  Timer? _probeTimer;
+  String _configKey = '';
+  bool? _probeReachable;
+  bool? _lastPrintSucceeded;
+
+  static const Duration probeInterval = Duration(seconds: 60);
+
+  static String _keyOf(AppSettings s) =>
+      '${s.printerKind.name}|${s.printerIp}|${s.printerPort}|${s.printerAddress}';
+
+  AppSettings get _settings => _ref.read(settingsProvider);
+
+  void _manageTimer() {
+    final s = _settings;
+    final shouldProbe =
+        s.hasPrinter && s.printerKind == PrinterKind.wifi;
+    if (shouldProbe && _probeTimer == null) {
+      _probeTimer = Timer.periodic(probeInterval, (_) => probeNow());
+    } else if (!shouldProbe) {
+      _probeTimer?.cancel();
+      _probeTimer = null;
+    }
+  }
+
+  void _recompute({bool probing = false}) {
+    if (!mounted) return;
+    state = state.copyWith(
+      status: resolvePrinterStatus(
+        hasPrinter: _settings.hasPrinter,
+        probeReachable: _probeReachable,
+        lastPrintSucceeded: _lastPrintSucceeded,
+      ),
+      probing: probing,
+    );
+  }
+
+  /// Probe now (never prints). No-op without a Wi-Fi printer.
+  Future<void> probeNow() async {
+    final s = _settings;
+    if (!s.hasPrinter || s.printerKind != PrinterKind.wifi) {
+      _recompute();
+      return;
+    }
+    if (state.probing) return;
+    _recompute(probing: true);
+    final reachable = await const PrinterService().probeConfigured(
+      kind: s.printerKind,
+      host: s.printerIp,
+      port: s.printerPort,
+    );
+    if (!mounted) return;
+    // Config changed mid-probe: the result is about the old
+    // printer; the config listener already reset + reprobed.
+    if (_keyOf(_settings) != _configKey) return;
+    _probeReachable = reachable;
+    state = state.copyWith(lastProbeAt: DateTime.now());
+    _recompute();
+  }
+
+  /// Record an explicit print / test-print outcome. A failure
+  /// marks the printer offline immediately (banner + heartbeat);
+  /// a success marks it online.
+  void recordPrintResult(bool succeeded) {
+    _lastPrintSucceeded = succeeded;
+    if (succeeded) _probeReachable = true;
+    state = state.copyWith(lastPrintAt: DateTime.now());
+    _recompute();
+  }
+
+  @override
+  void dispose() {
+    _probeTimer?.cancel();
+    super.dispose();
+  }
+}
+
+final printerStatusProvider =
+    StateNotifierProvider<PrinterStatusNotifier, PrinterStatusState>(
+  (ref) => PrinterStatusNotifier(ref),
+);
+
+// =====================================================================
+// Printed orders (duplicate-print prevention, per account)
+// =====================================================================
+
+class PrintedOrdersNotifier
+    extends StateNotifier<Map<String, DateTime>> {
+  PrintedOrdersNotifier(this._ref) : super(const {}) {
+    _scope = _scopeOf(_ref.read(settingsProvider));
+    unawaited(_load());
+    _ref.listen<AppSettings>(settingsProvider, (previous, next) {
+      if (!mounted) return;
+      final scope = _scopeOf(next);
+      if (scope == _scope) return;
+      _scope = scope;
+      state = const {};
+      unawaited(_load());
+    });
+  }
+
+  final Ref _ref;
+  String _scope = 'demo';
+  int _loadGeneration = 0;
+
+  static String _scopeOf(AppSettings s) => s.demoMode
+      ? 'demo'
+      : (s.accountId.trim().isEmpty ? 'legacy' : s.accountId.trim());
+
+  Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    final loaded = await PrintedOrdersStore(_scope).load();
+    if (!mounted || generation != _loadGeneration) return;
+    state = loaded;
+  }
+
+  DateTime? printedAt(String orderId) => state[orderId];
+
+  /// Persist a successful explicit print (id + timestamp).
+  Future<void> record(String orderId) async {
+    state = {...state, orderId: DateTime.now()};
+    await PrintedOrdersStore(_scope).save(state);
+  }
+}
+
+final printedOrdersProvider =
+    StateNotifierProvider<PrintedOrdersNotifier, Map<String, DateTime>>(
+  (ref) => PrintedOrdersNotifier(ref),
+);
+
+// =====================================================================
+// Device session (/me + locations + heartbeat, 140fa9c)
+// =====================================================================
+
+enum DeviceSessionPhase { demo, loading, ready, legacy, blocked, error }
+
+class DeviceSessionState {
+  const DeviceSessionState({
+    this.phase = DeviceSessionPhase.demo,
+    this.me,
+    this.locations = const [],
+    this.selectedAccountId = '',
+    this.selectedLocation,
+    this.error,
+    this.switching = false,
+  });
+
+  final DeviceSessionPhase phase;
+  final MeInfo? me;
+
+  /// Backend-returned locations for the selected account only.
+  /// Staff see exactly one; the client offers nothing else.
+  final List<DeviceLocation> locations;
+  final String selectedAccountId;
+  final DeviceLocation? selectedLocation;
+
+  /// French, staff-safe error (switch refusal, blocked, …).
+  final String? error;
+  final bool switching;
+
+  List<AccountCandidate> get candidates => me?.candidates ?? const [];
+  bool get canSwitchAccount => candidates.length > 1;
+
+  /// Staff bound to /me locationId: selector is locked.
+  bool get locationLocked => (me?.locationId?.trim().isNotEmpty ?? false);
+  bool get isStaff => me?.isStaff ?? false;
+  bool get blocked => phase == DeviceSessionPhase.blocked;
+
+  DeviceSessionState copyWith({
+    DeviceSessionPhase? phase,
+    MeInfo? me,
+    List<DeviceLocation>? locations,
+    String? selectedAccountId,
+    DeviceLocation? selectedLocation,
+    bool clearLocation = false,
+    String? error,
+    bool clearError = false,
+    bool? switching,
+  }) =>
+      DeviceSessionState(
+        phase: phase ?? this.phase,
+        me: me ?? this.me,
+        locations: locations ?? this.locations,
+        selectedAccountId: selectedAccountId ?? this.selectedAccountId,
+        selectedLocation:
+            clearLocation ? null : (selectedLocation ?? this.selectedLocation),
+        error: clearError ? null : (error ?? this.error),
+        switching: switching ?? this.switching,
+      );
+}
+
+/// Live session bootstrap + account/location selection +
+/// heartbeat lifecycle.
+///
+/// - On live login: GET /me, pick the persisted candidate (per
+///   user) or the backend default, GET /devices/locations with
+///   X-Directo-Account, resolve the device location (staff lock
+///   wins), start the 90s heartbeat.
+/// - /me 404 = older deployment: legacy manual accountId flow,
+///   no heartbeat, board behaves exactly as 2.2.0.
+/// - Switch: candidate validated first (locations fetch with the
+///   candidate header); 403 reverts with a French error and the
+///   running session is untouched — no token retry, no loop.
+///   On success the stream closes and the cached window clears
+///   BEFORE the new account applies; brands/menu/orders/refunds
+///   refetch under the new header.
+/// - Logout / demo: heartbeat stops immediately.
+class DeviceSessionNotifier extends StateNotifier<DeviceSessionState> {
+  DeviceSessionNotifier(this._ref) : super(DeviceSessionState()) {
+    _heartbeat = HeartbeatService(send: _sendHeartbeat);
+    _ref.listen<AppSettings>(settingsProvider, (previous, next) {
+      if (!mounted || previous == null) return;
+      if (next.demoMode != previous.demoMode) {
+        if (next.demoMode) {
+          _enterDemo();
+        } else {
+          unawaited(bootstrap());
+        }
+      } else if (!next.demoMode && next.baseUrl != previous.baseUrl) {
+        unawaited(bootstrap());
+      } else if (!next.demoMode &&
+          !_applyingAccount &&
+          next.accountId != previous.accountId &&
+          state.phase == DeviceSessionPhase.ready &&
+          next.accountId != state.selectedAccountId) {
+        // External (legacy manual) edit while a /me session is
+        // live: only candidate accounts may be selected.
+        if (state.candidates.any((c) => c.accountId == next.accountId)) {
+          unawaited(switchAccount(next.accountId));
+        } else {
+          // Revert the manual edit; the header must stay on a
+          // membership the backend granted.
+          _applyingAccount = true;
+          _ref
+              .read(settingsProvider.notifier)
+              .setAccountId(state.selectedAccountId);
+          _applyingAccount = false;
+          state = state.copyWith(
+            error: 'Compte non rattaché à cet utilisateur — '
+                'établissement inchangé.',
+          );
+        }
+      }
+    });
+    String? lastUid = _ref.read(authServiceProvider).currentUser?.uid;
+    _ref.listen(authStateProvider, (previous, next) {
+      final uid = next.valueOrNull?.uid;
+      if (!mounted || uid == lastUid) return;
+      lastUid = uid;
+      if (_ref.read(settingsProvider).demoMode) return;
+      if (uid == null) {
+        _generation++;
+        _heartbeat.stop();
+        state = DeviceSessionState(phase: DeviceSessionPhase.loading);
+      } else {
+        unawaited(bootstrap());
+      }
+    });
+    // Printer state change -> immediate heartbeat.
+    _ref.listen<PrinterStatusState>(printerStatusProvider, (previous, next) {
+      if (previous?.status != next.status ||
+          previous?.lastPrintAt != next.lastPrintAt) {
+        _heartbeat.notifyChanged();
+      }
+    });
+    if (!_ref.read(settingsProvider).demoMode &&
+        _ref.read(authServiceProvider).currentUser != null) {
+      unawaited(bootstrap());
+    }
+  }
+
+  final Ref _ref;
+  late final HeartbeatService _heartbeat;
+  int _generation = 0;
+  bool _applyingAccount = false;
+  String? _installationId;
+
+  AppSettings get _settings => _ref.read(settingsProvider);
+
+  void _enterDemo() {
+    _generation++;
+    _heartbeat.stop();
+    state = DeviceSessionState(phase: DeviceSessionPhase.demo);
+  }
+
+  /// Manual retry (blocked/error banner, foreground return).
+  /// Bounded: one bootstrap per call, never a loop.
+  void retryIfNeeded() {
+    if (_settings.demoMode) return;
+    if (state.phase == DeviceSessionPhase.ready ||
+        state.phase == DeviceSessionPhase.legacy) {
+      _heartbeat.notifyChanged();
+      return;
+    }
+    unawaited(bootstrap());
+  }
+
+  void heartbeatNow() => _heartbeat.notifyChanged();
+
+  Future<bool> _sendHeartbeat() async {
+    final location = state.selectedLocation;
+    if (_settings.demoMode ||
+        state.phase != DeviceSessionPhase.ready ||
+        location == null ||
+        _ref.read(authServiceProvider).currentUser == null) {
+      return false;
+    }
+    _installationId ??= await InstallationIdStore().loadOrCreate();
+    await _ref.read(apiClientProvider).sendHeartbeat(
+          installationId: _installationId!,
+          locationId: location.id,
+          printer: _ref.read(printerStatusProvider).status,
+        );
+    return true;
+  }
+
+  Future<String?> _prefsGet(String key) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _prefsSet(String key, String value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, value);
+    } catch (_) {}
+  }
+
+  void _mirrorLocation(DeviceLocation? location) {
+    _ref.read(settingsProvider.notifier).setActiveLocation(
+          location?.name ?? '',
+          id: location?.id ?? '',
+        );
+  }
+
+  void _applyAccount(String accountId) {
+    if (_settings.accountId == accountId) return;
+    // Close stream + clear cached window of the OLD scope
+    // before the new header applies (140fa9c).
+    _ref.read(ordersProvider.notifier).resetForScopeChange();
+    _applyingAccount = true;
+    _ref.read(settingsProvider.notifier).setAccountId(accountId);
+    _applyingAccount = false;
+  }
+
+  void _refetchTenantData() {
+    unawaited(_ref.read(brandsProvider.notifier).refreshFromBackend());
+    unawaited(_ref.read(menuProvider.notifier).refreshFromBackend());
+    unawaited(_ref.read(refundsProvider.notifier).refresh());
+  }
+
+  /// Fetch /me + locations and apply the session. Safe to call
+  /// repeatedly; superseded runs are ignored by generation.
+  Future<void> bootstrap() async {
+    if (_settings.demoMode) {
+      _enterDemo();
+      return;
+    }
+    final uid = _ref.read(authServiceProvider).currentUser?.uid;
+    if (uid == null) {
+      _heartbeat.stop();
+      state = DeviceSessionState(phase: DeviceSessionPhase.loading);
+      return;
+    }
+    final generation = ++_generation;
+    bool current() => mounted && generation == _generation;
+    state = state.copyWith(
+      phase: DeviceSessionPhase.loading,
+      clearError: true,
+    );
+    final api = _ref.read(apiClientProvider);
+
+    MeInfo me;
+    try {
+      me = await api.fetchMe();
+    } on ApiException catch (e) {
+      if (!current()) return;
+      if (e.statusCode == 404) {
+        // Older deployment without /me: legacy manual accountId.
+        _heartbeat.stop();
+        state = DeviceSessionState(
+          phase: DeviceSessionPhase.legacy,
+          selectedAccountId: _settings.accountId,
+        );
+        return;
+      }
+      if (e.statusCode == 403 && _settings.accountId.trim().isNotEmpty) {
+        // Persisted selection may be revoked: one bounded
+        // re-read without the header to learn the candidates.
+        try {
+          me = await api.fetchMe(omitAccount: true);
+        } on ApiException catch (retryError) {
+          if (!current()) return;
+          if (retryError.statusCode == 404) {
+            _heartbeat.stop();
+            state = DeviceSessionState(
+              phase: DeviceSessionPhase.legacy,
+              selectedAccountId: _settings.accountId,
+            );
+            return;
+          }
+          _sessionError(retryError);
+          return;
+        } catch (_) {
+          if (current()) _sessionError(null);
+          return;
+        }
+      } else {
+        _sessionError(e);
+        return;
+      }
+    } catch (_) {
+      if (current()) _sessionError(null);
+      return;
+    }
+    if (!current()) return;
+
+    final persistedAccount = await _prefsGet('directo.account.$uid');
+    if (!current()) return;
+    var selected = resolveAccountSelection(
+      me,
+      persistedAccountId: persistedAccount ?? _settings.accountId,
+    );
+    if (selected == null) {
+      _heartbeat.stop();
+      const message = 'Aucun restaurant rattaché à ce compte. '
+          'Contactez Directo pour activer cette tablette.';
+      _ref.read(ordersProvider.notifier).resetForScopeChange(error: message);
+      state = DeviceSessionState(
+        phase: DeviceSessionPhase.blocked,
+        me: me,
+        error: message,
+      );
+      return;
+    }
+
+    // Locations for the selected account; a revoked candidate
+    // 403s — walk the remaining candidates once, in order.
+    List<DeviceLocation>? locations;
+    ApiException? lastError;
+    final tried = <String>{};
+    var selectedAccount = selected;
+    var candidate = selectedAccount;
+    while (locations == null) {
+      tried.add(candidate);
+      try {
+        locations = await api.fetchLocations(accountOverride: candidate);
+        selectedAccount = candidate;
+      } on ApiException catch (e) {
+        if (!current()) return;
+        lastError = e;
+        if (e.statusCode != 403) break;
+        final next = me.candidates
+            .map((c) => c.accountId)
+            .where((id) => !tried.contains(id))
+            .firstOrNull;
+        if (next == null) break;
+        candidate = next;
+      } catch (_) {
+        if (current()) _sessionError(null);
+        return;
+      }
+    }
+    if (!current()) return;
+    if (locations == null) {
+      if (lastError?.statusCode == 403) {
+        _heartbeat.stop();
+        const message = 'Accès refusé pour ce compte. '
+            'Contactez Directo si le problème persiste.';
+        _ref
+            .read(ordersProvider.notifier)
+            .resetForScopeChange(error: message);
+        state = DeviceSessionState(
+          phase: DeviceSessionPhase.blocked,
+          me: me,
+          selectedAccountId: selectedAccount,
+          error: message,
+        );
+      } else {
+        // Transient (503/network): apply the account so orders
+        // sync can proceed; locations/heartbeat retry on
+        // foreground or manual retry. Board stays honest via
+        // the orders offline banner.
+        _applyAccount(selectedAccount);
+        state = DeviceSessionState(
+          phase: DeviceSessionPhase.error,
+          me: me,
+          selectedAccountId: selectedAccount,
+          error: 'Établissements non chargés — '
+              'reconnexion automatique en cours.',
+        );
+        _refetchTenantData();
+      }
+      return;
+    }
+
+    final persistedLocation =
+        await _prefsGet('directo.location.$uid.$selectedAccount');
+    if (!current()) return;
+    final location = resolveLocationSelection(
+      locations,
+      lockedLocationId: me.locationId,
+      persistedLocationId: persistedLocation,
+    );
+    _applyAccount(selectedAccount);
+    unawaited(_prefsSet('directo.account.$uid', selectedAccount));
+    final blocked = sessionBlocked(me: me, location: location);
+    if (blocked) {
+      _heartbeat.stop();
+      const message = 'Aucun établissement rattaché à ce compte. '
+          'Contactez Directo pour activer cette tablette.';
+      _ref.read(ordersProvider.notifier).resetForScopeChange(error: message);
+      _mirrorLocation(null);
+      state = DeviceSessionState(
+        phase: DeviceSessionPhase.blocked,
+        me: me,
+        locations: locations,
+        selectedAccountId: selectedAccount,
+        error: message,
+      );
+      return;
+    }
+    _mirrorLocation(location);
+    state = DeviceSessionState(
+      phase: DeviceSessionPhase.ready,
+      me: me,
+      locations: locations,
+      selectedAccountId: selectedAccount,
+      selectedLocation: location,
+    );
+    if (location != null) {
+      if (_heartbeat.running) {
+        _heartbeat.notifyChanged();
+      } else {
+        _heartbeat.start();
+      }
+    } else {
+      // Owner without locations: account-wide, no device
+      // location to report yet.
+      _heartbeat.stop();
+    }
+    _refetchTenantData();
+  }
+
+  void _sessionError(ApiException? e) {
+    _heartbeat.stop();
+    state = state.copyWith(
+      phase: DeviceSessionPhase.error,
+      error: e?.statusCode == 403
+          ? 'Accès refusé pour ce compte. Contactez Directo.'
+          : 'Session non vérifiée — vérifiez la connexion, '
+              'puis touchez Réessayer.',
+    );
+  }
+
+  /// Switch the selected account. Validates the candidate
+  /// first; on 403 the running session is untouched (revert)
+  /// and a French error is returned. No retry loop.
+  Future<String?> switchAccount(String accountId) async {
+    final candidate = accountId.trim();
+    if (state.switching ||
+        candidate.isEmpty ||
+        candidate == state.selectedAccountId ||
+        state.phase == DeviceSessionPhase.demo ||
+        state.phase == DeviceSessionPhase.legacy) {
+      return null;
+    }
+    if (!state.candidates.any((c) => c.accountId == candidate)) {
+      return 'Compte non rattaché à cet utilisateur.';
+    }
+    final generation = ++_generation;
+    state = state.copyWith(switching: true, clearError: true);
+    List<DeviceLocation> locations;
+    try {
+      locations = await _ref
+          .read(apiClientProvider)
+          .fetchLocations(accountOverride: candidate);
+    } on ApiException catch (e) {
+      if (!mounted || generation != _generation) return null;
+      final message = e.statusCode == 403
+          ? 'Accès refusé pour ce compte — établissement inchangé.'
+          : 'Changement impossible pour le moment — '
+              'établissement inchangé.';
+      state = state.copyWith(switching: false, error: message);
+      return message;
+    } catch (_) {
+      if (!mounted || generation != _generation) return null;
+      const message =
+          'Changement impossible pour le moment — établissement inchangé.';
+      state = state.copyWith(switching: false, error: message);
+      return message;
+    }
+    if (!mounted || generation != _generation) return null;
+    final uid = _ref.read(authServiceProvider).currentUser?.uid ?? '';
+    final persistedLocation =
+        await _prefsGet('directo.location.$uid.$candidate');
+    if (!mounted || generation != _generation) return null;
+    final me = state.me;
+    final location = resolveLocationSelection(
+      locations,
+      lockedLocationId: me?.locationId,
+      persistedLocationId: persistedLocation,
+    );
+    // Stream closes + cache clears inside _applyAccount,
+    // before the new X-Directo-Account header applies.
+    _applyAccount(candidate);
+    if (uid.isNotEmpty) {
+      unawaited(_prefsSet('directo.account.$uid', candidate));
+    }
+    final blocked =
+        me != null && sessionBlocked(me: me, location: location);
+    _mirrorLocation(blocked ? null : location);
+    state = DeviceSessionState(
+      phase:
+          blocked ? DeviceSessionPhase.blocked : DeviceSessionPhase.ready,
+      me: me,
+      locations: locations,
+      selectedAccountId: candidate,
+      selectedLocation: blocked ? null : location,
+      error: blocked
+          ? 'Aucun établissement rattaché à ce compte. '
+              'Contactez Directo pour activer cette tablette.'
+          : null,
+    );
+    if (blocked || location == null) {
+      _heartbeat.stop();
+      if (blocked) {
+        _ref
+            .read(ordersProvider.notifier)
+            .resetForScopeChange(error: state.error);
+      }
+    } else if (_heartbeat.running) {
+      _heartbeat.notifyChanged();
+    } else {
+      _heartbeat.start();
+    }
+    _refetchTenantData();
+    return null;
+  }
+
+  /// Select the device location. Only backend-returned
+  /// locations are accepted, and never against a staff lock.
+  void selectLocation(DeviceLocation location) {
+    if (state.locationLocked) return;
+    if (!state.locations.any((l) => l.id == location.id)) return;
+    if (state.selectedLocation?.id == location.id) return;
+    state = state.copyWith(selectedLocation: location, clearError: true);
+    _mirrorLocation(location);
+    final uid = _ref.read(authServiceProvider).currentUser?.uid ?? '';
+    if (uid.isNotEmpty && state.selectedAccountId.isNotEmpty) {
+      unawaited(_prefsSet(
+        'directo.location.$uid.${state.selectedAccountId}',
+        location.id,
+      ));
+    }
+    if (_heartbeat.running) {
+      _heartbeat.notifyChanged();
+    } else if (state.phase == DeviceSessionPhase.ready) {
+      _heartbeat.start();
+    }
+    _ref.read(ordersProvider.notifier).refresh();
+  }
+
+  @override
+  void dispose() {
+    _heartbeat.stop();
+    super.dispose();
+  }
+}
+
+final deviceSessionProvider =
+    StateNotifierProvider<DeviceSessionNotifier, DeviceSessionState>(
+  (ref) => DeviceSessionNotifier(ref),
 );

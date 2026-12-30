@@ -14,6 +14,54 @@ Design preview (clickable HTML): `preview/directo-tablet-preview-v2.html`.
 
 ## Changelog
 
+- **2.3.0** — Device session (Astra backend 140fa9c docs,
+  verified 2026-12-30). Live login fetches `GET /me`
+  {uid, role, accountId?, memberships?[] candidate ids,
+  locationId?, storeIds?[]}; the selected account (persisted
+  per user, selector in top bar + Réglages > Mon établissement
+  when >1 candidate) rides as `X-Directo-Account` on EVERY
+  request incl. SSE stream/changes/menu/actions. Account
+  switch validates the candidate first (`GET
+  /devices/locations` with the candidate header): 403 reverts
+  with a French error, no token retry/loop, running session
+  untouched; on success the stream closes and the cached order
+  window clears BEFORE the new header applies, then
+  brands/menu/orders/refunds refetch. Locations come from
+  `GET /devices/locations` [{id,name,storeIds[]}]: staff see
+  only their returned location (locked label when /me sets
+  locationId, never offered another), staff with no location
+  get a blocked "Tablette non activée" screen, owners stay
+  account-wide; device location persisted per account, header
+  shows its name. `POST /devices/heartbeat`
+  {installationId (persistent UUID v4), locationId, version
+  2.3.0, printer online|offline|unknown} every 90s while live
+  + immediately on printer/location/account change, stopped on
+  logout/demo (server coalesces at 55s). Printer status is
+  honest: 60s light TCP probe for Wi-Fi (never prints), print
+  outcomes for both kinds, unknown until observed; offline =
+  red top-bar pill + shell banner + Réglages status, heartbeat
+  reflects it. Duplicate-print prevention: printed order ids +
+  timestamps persisted per account (7-day prune), reprint asks
+  "Déjà imprimé à HH:mm — Réimprimer?", in-flight double-tap
+  guard; explicit print only preserved. Offline recovery:
+  explicit refresh/foreground now recovers from a 403 stop
+  (one fresh attempt), sync queued during a scope switch runs
+  for the new session instead of waiting for a stream event.
+  Backward compat: `/me` 404 = legacy manual accountId flow,
+  no heartbeat. Tests 110/110 (25 new device_session: /me
+  parse, header injection incl. SSE, switch clears
+  cache/closes stream, 403 revert, staff isolation, heartbeat
+  payload/interval/coalescing, duplicate-print guard, printer
+  mapping). Screenshots 1280x800 golden renders of the real
+  widgets (not device captures):
+  your_files/directo-screenshots/devices-v23/ (harness
+  tool/screenshot_devices_test.dart). Live backend unauth
+  probes 2026-12-30: /me, /devices/locations,
+  /devices/heartbeat, /orders/list all 401 in ~0.5s (routes
+  live); authenticated acceptance still pending sandbox
+  credentials. Binaries skipped in git push: APK, PNG
+  screenshots/goldens, Inter TTF.
+
 - **2.2.0** — Real-time order sync replacing 5s polling
   (Astra TABLET_STREAM.md, DirectoBack
   codex/render-tablet-sandbox). SSE `GET /orders/stream`

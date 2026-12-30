@@ -8,6 +8,7 @@ import '../../domain/order.dart';
 import '../format.dart';
 import '../print_flow.dart';
 import '../screens/settings_screen.dart';
+import 'device_session_widgets.dart';
 
 /// Minimal top bar (RusHour-level): logo, restaurant name, DÉMO
 /// badge, PAUSE button (brand suspension modal), avatar menu
@@ -19,6 +20,8 @@ class TopBar extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final brands = ref.watch(brandsProvider);
     final orders = ref.watch(ordersProvider);
+    final session = ref.watch(deviceSessionProvider);
+    final printerStatus = ref.watch(printerStatusProvider);
     final anyPaused = brands.any((b) => !b.open) ||
         !settings.uberOpen || !settings.deliverooOpen;
     final locations = <String>{
@@ -56,30 +59,44 @@ class TopBar extends ConsumerWidget {
       child: Row(children: [
         DirectoLogo(height: 32),
         SizedBox(width: 20),
-        PopupMenuButton<String>(tooltip: 'Établissement actif',
-          onSelected: (v) =>
-            ref.read(settingsProvider.notifier).setActiveLocation(v),
-          itemBuilder: (_) => [
-            for (final l in (locations.isEmpty
-                ? [settings.restaurantName] : locations))
-              PopupMenuItem(value: l, child: Row(children: [
-                Icon(Icons.storefront_outlined, size: 20),
-                SizedBox(width: 10), Text(l)]))],
-          child: Container(height: 48,
-            padding: EdgeInsets.symmetric(horizontal: 14),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.storefront_outlined, size: 20,
-                color: DirectoColors.secondary),
-              SizedBox(width: 8),
-              ConstrainedBox(constraints: BoxConstraints(maxWidth: 300),
-                child: Text(location, maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 15.5,
-                    fontWeight: FontWeight.w600,
-                    color: DirectoColors.ink))),
-              Icon(Icons.expand_more, size: 20,
-                color: DirectoColors.faint)]))),
+        LocationSelector(
+          locations: session.locations,
+          selected: session.selectedLocation,
+          locked: session.locationLocked,
+          fallbackLabel: location,
+          onSelected: (loc) =>
+              ref.read(deviceSessionProvider.notifier).selectLocation(loc),
+        ),
+        if (session.canSwitchAccount) ...[
+          SizedBox(width: 10),
+          AccountSelector(
+            candidates: session.candidates,
+            selectedAccountId: session.selectedAccountId,
+            switching: session.switching,
+            onSelected: (accountId) async {
+              final error = await ref
+                  .read(deviceSessionProvider.notifier)
+                  .switchAccount(accountId);
+              if (error != null && context.mounted) {
+                showSnack(context, error);
+              }
+            },
+          ),
+        ],
         Spacer(),
+        PrinterStatusPill(
+          status: printerStatus.status,
+          hasPrinter: settings.hasPrinter,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (context) =>
+                  SettingsScreen(section: SettingsSection.imprimantes),
+            ),
+          ),
+        ),
+        if (settings.hasPrinter &&
+            printerStatus.status != PrinterStatus.online)
+          SizedBox(width: 12),
         PopupMenuButton<String>(
           tooltip: 'État du service',
           offset: Offset(0, 54),
@@ -110,11 +127,18 @@ class TopBar extends ConsumerWidget {
                 Provider.deliveroo, settings.deliverooOpen))),
             PopupMenuItem(enabled: false, child: _StatusLine(
               icon: Icons.print_outlined,
-              color: settings.hasPrinter
-                  ? DirectoColors.green : DirectoColors.faint,
+              color: !settings.hasPrinter
+                  ? DirectoColors.faint
+                  : printerStatus.status == PrinterStatus.online
+                      ? DirectoColors.green
+                      : printerStatus.status == PrinterStatus.offline
+                          ? DirectoColors.red
+                          : DirectoColors.amber,
               label: 'Imprimante',
               value: settings.hasPrinter
-                  ? settings.printerLabel : 'Aucune imprimante')),
+                  ? '${settings.printerLabel} · '
+                      '${printerStatus.status.label}'
+                  : 'Aucune imprimante')),
             PopupMenuItem(enabled: false, child: _StatusLine(
               icon: anyPaused
                   ? Icons.pause_circle_outline
@@ -274,7 +298,7 @@ class _AvatarMenu extends ConsumerWidget {
         PopupMenuItem<String>(
           enabled: false,
           child: Text(
-            'Directo · Version 2.2.0',
+            'Directo · Version 2.3.0',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,

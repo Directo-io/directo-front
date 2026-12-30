@@ -11,6 +11,7 @@ import '../../domain/refund.dart';
 import '../print_flow.dart';
 import '../strings.dart';
 import 'settings_screen.dart';
+import '../widgets/device_session_widgets.dart';
 import '../widgets/top_bar.dart';
 import 'history_screen.dart';
 import 'menu_screen.dart';
@@ -56,6 +57,9 @@ class _AppShellState extends ConsumerState<AppShell>
       // and resync orders (stream reconnect + changes) at once.
       BackgroundService.start();
       ref.read(ordersProvider.notifier).onForeground();
+      // Session/heartbeat recovery on return (bounded, no loop).
+      ref.read(deviceSessionProvider.notifier).retryIfNeeded();
+      ref.read(printerStatusProvider.notifier).probeNow();
     }
   }
 
@@ -160,6 +164,8 @@ class _AppShellState extends ConsumerState<AppShell>
     final orders = ref.watch(ordersProvider);
     final refundsUnread = ref.watch(refundsProvider).unreadCount;
     final settings = ref.watch(settingsProvider);
+    final session = ref.watch(deviceSessionProvider);
+    final printerStatus = ref.watch(printerStatusProvider);
     final brandsNotifier = ref.watch(brandsProvider.notifier);
     final offlineStores = brandsNotifier.offlineStores;
     final supplierDue = _supplierReminderDue(settings);
@@ -172,6 +178,60 @@ class _AppShellState extends ConsumerState<AppShell>
       body: Column(
         children: <Widget>[
           if (!kitchen) TopBar(),
+          if (!settings.demoMode &&
+              settings.hasPrinter &&
+              printerStatus.status == PrinterStatus.offline)
+            PrinterWarningBanner(
+              printerLabel: settings.printerLabel,
+              onProbe: () =>
+                  ref.read(printerStatusProvider.notifier).probeNow(),
+              onOpenSettings: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SettingsScreen(
+                    section: SettingsSection.imprimantes,
+                  ),
+                ),
+              ),
+            ),
+          if (!settings.demoMode &&
+              session.phase == DeviceSessionPhase.error &&
+              session.error != null)
+            Container(
+              width: double.infinity,
+              color: DirectoColors.warnBg,
+              padding: EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+              child: Row(children: [
+                Icon(Icons.cloud_off_outlined,
+                    color: DirectoColors.warnText, size: 22),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    session.error!,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: DirectoColors.warnText,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 12),
+                SizedBox(
+                  height: 48,
+                  child: FilledButton(
+                    onPressed: () => ref
+                        .read(deviceSessionProvider.notifier)
+                        .retryIfNeeded(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: DirectoColors.charcoal,
+                      foregroundColor: Colors.white,
+                      textStyle: TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800),
+                    ),
+                    child: Text('Réessayer'),
+                  ),
+                ),
+              ]),
+            ),
           if (showOffline)
             Container(
               width: double.infinity,
@@ -273,14 +333,24 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
           Expanded(
             key: ValueKey('shell-stack'),
-            child: IndexedStack(
+            child: !settings.demoMode && session.blocked
+                ? SessionBlockedView(
+                    message: session.error ??
+                        'Aucun établissement rattaché à ce compte.',
+                    onRetry: () => ref
+                        .read(deviceSessionProvider.notifier)
+                        .retryIfNeeded(),
+                    onLogout: () =>
+                        ref.read(authServiceProvider).signOut(),
+                  )
+                : IndexedStack(
               index: _index,
-              children: <Widget>[
-                OrdersScreen(),
-                MenuScreen(),
-                HistoryScreen(),
-              ],
-            ),
+                  children: <Widget>[
+                    OrdersScreen(),
+                    MenuScreen(),
+                    HistoryScreen(),
+                  ],
+                ),
           ),
           if (!kitchen) _BottomNav(
             index: _index,

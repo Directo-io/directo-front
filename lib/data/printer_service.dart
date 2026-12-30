@@ -374,6 +374,28 @@ class PrinterService {
     }
   }
 
+  /// Light reachability probe for the configured printer —
+  /// never prints. Wi-Fi: TCP connect to host:port (short
+  /// timeout). Bluetooth: null (cannot probe without connecting
+  /// and disturbing the printer; last print outcome governs).
+  /// Null also when nothing is configured. Feeds the top-bar
+  /// warning pill and the device heartbeat printer status.
+  Future<bool?> probeConfigured({
+    required PrinterKind kind,
+    String host = '',
+    int port = 9100,
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    switch (kind) {
+      case PrinterKind.wifi:
+        if (host.trim().isEmpty) return null;
+        return probePrinter(host.trim(), port, timeout);
+      case PrinterKind.bluetooth:
+      case PrinterKind.none:
+        return null;
+    }
+  }
+
   static const MethodChannel _btChannel =
       MethodChannel('directo/printer_bluetooth');
 

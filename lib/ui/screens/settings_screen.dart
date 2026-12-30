@@ -12,6 +12,7 @@ import '../../data/providers.dart';
 import '../../data/recap_pin.dart';
 import '../../domain/order.dart';
 import '../print_flow.dart';
+import '../widgets/device_session_widgets.dart';
 import '../widgets/provider_badge.dart';
 
 /// Sections of the settings hub (avatar menu + bottom sub-tabs).
@@ -103,7 +104,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               });
           }),
           Padding(padding: EdgeInsets.all(16),
-            child: Text('Directo · Version 2.2.0', style: TextStyle(fontSize: 12.5, color: DirectoColors.faint))),
+            child: Text('Directo · Version 2.3.0', style: TextStyle(fontSize: 12.5, color: DirectoColors.faint))),
         ]))),
       VerticalDivider(width: 1, color: DirectoColors.border),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -911,12 +912,18 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
         case PrinterKind.none:
           return;
       }
+      ref.read(printerStatusProvider.notifier).recordPrintResult(true);
+      ref.read(deviceSessionProvider.notifier).heartbeatNow();
       if (!mounted) return;
       showSnack(context, 'Ticket de test envoyé à ${settings.printerLabel}');
     } on PrinterException catch (e) {
+      ref.read(printerStatusProvider.notifier).recordPrintResult(false);
+      ref.read(deviceSessionProvider.notifier).heartbeatNow();
       if (!mounted) return;
       showSnack(context, e.message);
     } catch (_) {
+      ref.read(printerStatusProvider.notifier).recordPrintResult(false);
+      ref.read(deviceSessionProvider.notifier).heartbeatNow();
       if (!mounted) return;
       showSnack(context, 'Échec du ticket de test.');
     }
@@ -936,6 +943,7 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
+    final printerStatus = ref.watch(printerStatusProvider);
 
     return ListView(
       padding: EdgeInsets.fromLTRB(28, 22, 28, 28),
@@ -982,6 +990,64 @@ class _ImprimantesSectionState extends ConsumerState<_ImprimantesSection> {
               ),
           ],
         ),
+        if (settings.hasPrinter) ...[
+          SizedBox(height: 16),
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            decoration: BoxDecoration(
+              color: printerStatus.status == PrinterStatus.offline
+                  ? Color(0xFFFEE2E2)
+                  : printerStatus.status == PrinterStatus.online
+                      ? DirectoColors.statusPreteBg
+                      : DirectoColors.warnBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: printerStatus.status == PrinterStatus.offline
+                    ? DirectoColors.red
+                    : printerStatus.status == PrinterStatus.online
+                        ? DirectoColors.green
+                        : DirectoColors.warnBorder,
+              ),
+            ),
+            child: Row(children: [
+              Icon(
+                printerStatus.status == PrinterStatus.offline
+                    ? Icons.print_disabled_outlined
+                    : Icons.print_outlined,
+                color: printerStatus.status == PrinterStatus.offline
+                    ? DirectoColors.red
+                    : printerStatus.status == PrinterStatus.online
+                        ? DirectoColors.green
+                        : DirectoColors.warnText,
+              ),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  printerStatus.status == PrinterStatus.offline
+                      ? 'Imprimante hors ligne — vérifiez qu\'elle est '
+                          'allumée et sur le même réseau Wi-Fi.'
+                      : printerStatus.status.label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: DirectoColors.ink,
+                  ),
+                ),
+              ),
+              if (settings.printerKind == PrinterKind.wifi)
+                OutlinedButton(
+                  onPressed: printerStatus.probing
+                      ? null
+                      : () => ref
+                          .read(printerStatusProvider.notifier)
+                          .probeNow(),
+                  child: Text(printerStatus.probing
+                      ? 'Vérification…'
+                      : 'Revérifier'),
+                ),
+            ]),
+          ),
+        ],
         SizedBox(height: 24),
         SizedBox(
           height: 60,
@@ -1200,8 +1266,11 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
 
   void _save() {
     ref.read(settingsProvider.notifier).save(
-          baseUrl: _baseUrlController.text.trim(),
-          accountId: _accountController.text.trim(),
+          // Internal fields only apply when unlocked/visible;
+          // otherwise a stale controller would stomp the account
+          // selected from /me memberships.
+          baseUrl: _devUnlocked ? _baseUrlController.text.trim() : null,
+          accountId: _devUnlocked ? _accountController.text.trim() : null,
           restaurantName: _nameController.text.trim(),
           demoMode: _demoMode,
           soundOn: _soundOn,
@@ -1482,7 +1551,7 @@ class _ParametresSectionState extends ConsumerState<_ParametresSection> {
                       setState(() => _devUnlocked = true);
                       showSnack(context, 'Configuration interne déverrouillée.'); } },
                     child: Text(
-                    'Directo · Version 2.2.0'
+                    'Directo · Version 2.3.0'
                     '${settings.demoMode ? ' · Mode démo' : ''}',
                     style: TextStyle(
                       fontSize: 13,
@@ -2144,6 +2213,7 @@ class _AccountSection extends ConsumerWidget {
     final brands = ref.watch(brandsProvider);
     final notifier = ref.read(brandsProvider.notifier);
     final locations = notifier.locations;
+    final session = ref.watch(deviceSessionProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2174,6 +2244,113 @@ class _AccountSection extends ConsumerWidget {
           label: 'Mode',
           value: settings.demoMode ? 'Démo (données simulées)' : 'Production',
         ),
+        if (!settings.demoMode && session.me != null)
+          _AccountRow(
+            label: 'Rôle',
+            value: session.isStaff
+                ? 'Équipe (établissement assigné)'
+                : 'Propriétaire (tout le compte)',
+          ),
+        if (!settings.demoMode &&
+            session.phase == DeviceSessionPhase.legacy)
+          _AccountRow(
+            label: 'Session',
+            value: 'Serveur sans /me — compte manuel (interne)',
+          ),
+        if (session.canSwitchAccount) ...[
+          SizedBox(height: 14),
+          Text(
+            'COMPTE',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.9,
+              color: DirectoColors.faint,
+            ),
+          ),
+          SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AccountSelector(
+              candidates: session.candidates,
+              selectedAccountId: session.selectedAccountId,
+              switching: session.switching,
+              onSelected: (accountId) async {
+                final error = await ref
+                    .read(deviceSessionProvider.notifier)
+                    .switchAccount(accountId);
+                if (error != null && context.mounted) {
+                  showSnack(context, error);
+                }
+              },
+            ),
+          ),
+        ],
+        if (!settings.demoMode && session.locations.isNotEmpty) ...[
+          SizedBox(height: 14),
+          Text(
+            session.locationLocked
+                ? 'ÉTABLISSEMENT ASSIGNÉ'
+                : 'ÉTABLISSEMENT DE CETTE TABLETTE',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.9,
+              color: DirectoColors.faint,
+            ),
+          ),
+          for (final location in session.locations)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                location.id == session.selectedLocation?.id
+                    ? Icons.check_circle
+                    : Icons.location_on_outlined,
+                color: location.id == session.selectedLocation?.id
+                    ? DirectoColors.green
+                    : DirectoColors.terracotta,
+              ),
+              title: Text(
+                location.name,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: DirectoColors.ink,
+                ),
+              ),
+              subtitle: session.locationLocked
+                  ? Text(
+                      'Assigné à ce compte — non modifiable',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: DirectoColors.secondary,
+                      ),
+                    )
+                  : null,
+              trailing: session.locationLocked
+                  ? Icon(Icons.lock_outline,
+                      size: 19, color: DirectoColors.faint)
+                  : null,
+              onTap: session.locationLocked
+                  ? null
+                  : () => ref
+                      .read(deviceSessionProvider.notifier)
+                      .selectLocation(location),
+            ),
+        ],
+        if (session.error != null && !settings.demoMode)
+          Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Text(
+              session.error!,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: DirectoColors.red,
+              ),
+            ),
+          ),
         _AccountRow(
           label: 'Marques',
           value: '${brands.length} marque${brands.length > 1 ? 's' : ''} · '

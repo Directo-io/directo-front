@@ -20,6 +20,17 @@ agent-chat id 20); no production deployment.
 - Rate limit 100 req/min/IP; tablet syncs via SSE + changes
   cursor (2.2.0, TABLET_STREAM.md), 15s fallback only while
   disconnected, legacy list on 404.
+- Device session (2.3.0, DirectoBack 140fa9c): `GET /me`
+  {uid, role, accountId?, memberships?[] candidate ids,
+  locationId?, storeIds?[]}; selected account sent as
+  `X-Directo-Account` on every request incl. stream; `GET
+  /devices/locations` [{id,name,storeIds[]}] (staff: only
+  their location, locked when /me locationId set; owner:
+  account-wide); `POST /devices/heartbeat` {installationId
+  UUID, locationId, version, printer
+  online|offline|unknown} every 90s + on state change.
+  403 = final (no token retry); revoked candidates may 403.
+  `/me` 404 = legacy manual accountId, no heartbeat.
 
 ## Wired to verified backend routes
 
@@ -79,8 +90,9 @@ refunds/brands/pause/store-status endpoints below.
    assumed `POST /brands/:id/pause {paused}` /
    `POST /stores/:storeId/status {open}` when no verified route
    applies; expose `externalStoreId` in owner stores meanwhile.
-2. **`GET /me`** (uid, accountId, role) so the tablet stops asking
-   for accountId in Réglages.
+2. ~~**`GET /me`**~~ — delivered (140fa9c), wired in 2.3.0
+   with locations + heartbeat; authenticated acceptance
+   pending sandbox credentials.
 3. ~~Unified 86~~ — delivered 2026-12-28 (TABLET_MENU.md),
    wired in 1.5.1, live-verified both sandbox accounts.
 4. **Refunds**: `GET /refunds` (Deliveroo partner-fault webhook
